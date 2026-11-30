@@ -353,7 +353,8 @@ job limits, submit blocks, and MOTD.
   locks without explicit user direction and an understood target project.
 - Password-reset credential lifecycle is governed by
   `doc/Authentication-Password-Reset-Contract.md`; do not let a mail-delivery
-  failure invalidate a user's current password.
+  failure invalidate a user's current password. Named SSH operator enrollment, mailbox
+  verification and recovery audit are governed by `doc/SSH-Account-Recovery.md`.
 - External identity eligibility remains application-owned. Generated handlers
   may call an explicitly opted-in, provider-neutral session-policy hook, but
   GenApp must not interpret provider identities or application block records.

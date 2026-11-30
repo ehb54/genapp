@@ -38,3 +38,23 @@ mail, accepted mail, permanent-password cancellation, pending-credential
 promotion, expiry, the three login-template variants, the UI2 reset-to-login
 transition, ordinary-login close behavior, and the required password-change
 handoff.
+
+## Operator-assisted address correction
+
+A separately installed SSH operator tool may request a reset after verifying a
+site-enrolled operator, application, account and recovery destination. It must
+verify the proposed mailbox during the operation and require explicit approval
+before committing. Preview must not mutate the account or send mail.
+
+An address correction atomically records the previous address and operation
+identity, replaces the registered address and revokes the old pending reset.
+The permanent password, role and group memberships survive. Shared reset
+issuance and redemption require a database update which actually matches the
+observed account state. A stale login cannot promote a concurrently revoked
+credential. Every local-password login template uses the same reset helper.
+
+Fresh mail submission follows the ordinary reset lifecycle. Explicit failure
+removes only the matching new pending reset. Retrying delivery uses the verified
+new address. The host keeps a restricted audit and the CLI emits no credentials.
+See [SSH account recovery](SSH-Account-Recovery.md) for provisioning, eligibility,
+operator use, interruption handling and mailbox acceptance.

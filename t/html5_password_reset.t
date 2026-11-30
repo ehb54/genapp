@@ -20,7 +20,7 @@ my @templates = map {
 
 for my $template (@templates) {
     my $source = read_file($template);
-    like( $source, qr/bin2hex\( random_bytes\( 16 \) \)/, "$template uses cryptographically secure reset credentials" );
+    like( $source, qr/ga_reset_issue\(/, "$template uses shared reset issuance" );
     like( $source, qr/password_reset_hash/, "$template stores a pending reset hash" );
     like( $source, qr/\$loginusingpendingreset/, "$template recognizes a pending reset login" );
     unlike( $source, qr/"password"\s*=>\s*\$doc\[ 'password' \]/, "$template does not replace the permanent password during reset request" );
@@ -33,6 +33,9 @@ my $sys_dir = File::Spec->catdir( $ajax_dir, 'sys_config' );
 mkdir $app_dir or die "mkdir $app_dir: $!";
 mkdir $ajax_dir or die "mkdir $ajax_dir: $!";
 mkdir $sys_dir or die "mkdir $sys_dir: $!";
+
+write_file( File::Spec->catfile($ajax_dir, 'ga_password_reset.php'),
+    read_file(File::Spec->catfile($repo_root, qw(languages html5 sys ga_password_reset.php))) );
 
 my $handler = File::Spec->catfile( $sys_dir, 'sys_login.php' );
 render_handler( $templates[0], $handler, $root );
@@ -53,14 +56,32 @@ function ga_db_findOne($collection, $app, $query, $projection = [], $options = [
 }
 function ga_db_update($collection, $app, $query, $update, $options = []) {
     if ($collection !== 'users') { return true; }
+    if (!empty($GLOBALS['shorten_before_write'])) {
+        $GLOBALS['record']['password_reset_expires'] = 1001;
+        $GLOBALS['shorten_before_write'] = false;
+        file_put_contents($GLOBALS['record_path'], json_encode($GLOBALS['record']));
+    }
+    if (!empty($GLOBALS['change_before_write'])) {
+        $GLOBALS['record']['email'] = 'different@example.test';
+        unset($GLOBALS['record']['password_reset_hash']);
+        $GLOBALS['change_before_write'] = false;
+        file_put_contents($GLOBALS['record_path'], json_encode($GLOBALS['record']));
+    }
     foreach ($query as $key => $value) {
-        if (!array_key_exists($key, $GLOBALS['record']) || $GLOBALS['record'][$key] !== $value) { return false; }
+        $exists = array_key_exists($key, $GLOBALS['record']);
+        $actual = $GLOBALS['record'][$key] ?? null;
+        $checks = is_array($value) ? $value : ['$eq' => $value];
+        if ((isset($checks['$exists']) && $checks['$exists'] !== $exists) ||
+            (array_key_exists('$eq', $checks) && $actual !== $checks['$eq']) ||
+            (isset($checks['$gte']) && (!$exists || $actual < $checks['$gte']))) {
+            return ['n' => 0]; // A successful write command can match zero accounts.
+        }
     }
     foreach (($update['$set'] ?? []) as $key => $value) { $GLOBALS['record'][$key] = $value; }
     foreach (($update['$unset'] ?? []) as $key => $value) { unset($GLOBALS['record'][$key]); }
     foreach (($update['$inc'] ?? []) as $key => $value) { $GLOBALS['record'][$key] = ($GLOBALS['record'][$key] ?? 0) + $value; }
     file_put_contents($GLOBALS['record_path'], json_encode($GLOBALS['record']));
-    return true;
+    return ['n' => 1];
 }
 PHP
 
@@ -83,6 +104,8 @@ write_file( $runner, <<'PHP' );
 $GLOBALS['record_path'] = $argv[1];
 $GLOBALS['mail_path'] = $argv[2];
 $GLOBALS['mail_failure'] = $argv[3] === '1';
+$GLOBALS['change_before_write'] = $argv[3] === '2';
+$GLOBALS['shorten_before_write'] = $argv[3] === '3';
 $GLOBALS['record'] = json_decode(file_get_contents($GLOBALS['record_path']), true);
 $_REQUEST = json_decode(file_get_contents($argv[4]), true);
 $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
@@ -179,6 +202,23 @@ my ( $failed_mail_reply, $failed_mail_record ) = run_handler(
 is( $failed_mail_record->{password}, $permanent_hash, 'explicit mail failure leaves the permanent password unchanged' );
 ok( !exists $failed_mail_record->{password_reset_hash}, 'explicit mail failure rolls back the pending reset' );
 like( $failed_mail_reply->{status}, qr/Unable to login or send password email/, 'explicit mail failure remains visible to the user' );
+
+my ( $stale_login, $stale_record ) = run_handler(
+    $php, $runner, $handler, $root, $promotion_reset_record,
+    { _window => 'concurrent-change', userid => 'tester', password => $promotion_password }, 2,
+);
+ok( !$stale_login->{_logon}, 'redemption cannot finish after the reset was revoked' );
+is( $stale_record->{password}, $permanent_hash, 'stale redemption preserves the permanent password' );
+my ( $changed_expiry ) = run_handler(
+    $php, $runner, $handler, $root, $promotion_reset_record,
+    { _window => 'changed-expiry', userid => 'tester', password => $promotion_password }, 3,
+);
+ok( !$changed_expiry->{_logon}, 'redemption rechecks the exact expiry used to authenticate' );
+my ( $stale_request, undef, $stale_mail ) = run_handler(
+    $php, $runner, $handler, $root, $base_record,
+    { _window => 'changed-recipient', userid => 'tester', forgotpassword => 'on' }, 2,
+);
+ok( $stale_request->{error} && !keys %{$stale_mail}, 'a changed destination prevents stale issuance and mail' );
 
 done_testing();
 

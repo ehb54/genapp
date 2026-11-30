@@ -1,0 +1,204 @@
+#!/usr/bin/python3 -I
+"""Local SSH operator entry point. Installation and policy are site-owned."""
+import argparse
+import datetime
+import getpass
+import json
+import os
+import pwd
+import re
+import secrets
+import stat
+import subprocess
+import sys
+import termios
+from pathlib import Path
+
+POLICY = Path("/etc/genapp/account-recovery.json")
+AUDIT = Path("/var/log/genapp-account-recovery.jsonl")
+DOCKER = "/usr/bin/docker"
+WORKER = "/usr/local/libexec/genapp/account-recovery.php"
+CLEAN_ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root", "LANG": "C"}
+ACCOUNT = re.compile(r"[A-Za-z][A-Za-z0-9_]{2,29}")
+APP = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
+
+
+class RecoveryError(Exception):
+    pass
+
+
+def protected(path):
+    for component in (path, *path.parents):
+        info = component.lstat()
+        if component.is_symlink() or info.st_uid != 0 or info.st_mode & 0o022:
+            raise RecoveryError("Untrusted installation or policy path.")
+
+
+def ssh_operator():
+    if os.geteuid() != 0 or not sys.stdin.isatty() or not sys.stdout.isatty():
+        raise RecoveryError("Use the enrolled sudo command from an interactive SSH terminal.")
+    uid = int(os.environ.get("SUDO_UID", "-1"))
+    operator = os.environ.get("SUDO_USER", "")
+    if uid <= 0 or pwd.getpwuid(uid).pw_name != operator:
+        raise RecoveryError("A named sudo operator is required.")
+    if Path("/proc/self/loginuid").read_text().strip() != str(uid):
+        raise RecoveryError("The audited login identity does not match the sudo operator.")
+    pid = os.getppid()
+    while pid > 1:
+        proc = Path("/proc") / str(pid)
+        exe = (proc / "exe").resolve(strict=True)
+        if exe.name in ("sshd", "sshd-session", "sshd-auth") and exe.is_file():
+            protected(exe)
+            uids = next(line.split()[1:] for line in (proc / "status").read_text().splitlines()
+                        if line.startswith("Uid:"))
+            trusted_dirs = (Path("/usr/sbin"), Path("/usr/lib/openssh"), Path("/usr/libexec/openssh"))
+            if uids[1] == "0" and exe.parent in trusted_dirs:
+                return operator
+        # The command name in stat may contain spaces or parentheses.
+        pid = int((proc / "stat").read_text().rsplit(")", 1)[1].split()[1])
+    raise RecoveryError("No trusted SSH server was found in the login process ancestry.")
+
+
+def enrollment(policy, app, operator, account, address):
+    target = policy.get(app, {})
+    allowed = target.get("operators", {}).get(operator, {}).get(account)
+    if not isinstance(allowed, str) or allowed != address:
+        raise RecoveryError("This operator, application, account and destination are not enrolled.")
+    container = target.get("container", "")
+    if not APP.fullmatch(container):
+        raise RecoveryError("Invalid installed container mapping.")
+    return container
+
+
+def read_policy():
+    protected(POLICY)
+    with POLICY.open() as stream:
+        return json.load(stream)
+
+
+def audit(event, request):
+    protected(AUDIT.parent)
+    fd = os.open(AUDIT, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "a") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077 or info.st_uid != 0 or info.st_nlink != 1:
+            raise RecoveryError("A private root-owned audit log is required.")
+        record = {key: request[key] for key in ("id", "operator", "app", "account", "action")}
+        record.update(time=datetime.datetime.now(datetime.timezone.utc).isoformat(), event=event)
+        stream.write(json.dumps(record, separators=(",", ":")) + "\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def send(process, value):
+    process.stdin.write(json.dumps(value, separators=(",", ":")) + "\n")
+    process.stdin.flush()
+
+
+def receive(process):
+    line = process.stdout.readline(4097)
+    if not line.endswith("\n") or len(line) > 4096:
+        raise RecoveryError("Worker stopped. Check the operation ID before retrying.")
+    return json.loads(line)
+
+
+def confirm(prompt):
+    return input(prompt + " [yes/no] ").strip() == "yes"
+
+
+def hidden_code():
+    # Fail before reading if the terminal cannot support hidden input.
+    termios.tcgetattr(sys.stdin.fileno())
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        return getpass.getpass("Mailbox verification code: ").strip()
+
+
+def exchange(process, request):
+    send(process, request)
+    while True:
+        message = receive(process)
+        event = message.get("event")
+        if event == "preview":
+            print("Registered address:", message["current"])
+            print("Enrolled destination:", message["destination"])
+            print("Pending reset:", message["pending"])
+        elif event == "send_challenge":
+            if not confirm("Send a verification code to the enrolled mailbox?"):
+                send(process, "cancel")
+                continue
+            audit("challenge-authorized", request)
+            send(process, "yes")
+        elif event == "verify":
+            send(process, hidden_code())
+        elif event == "confirm":
+            if not confirm("Apply the verified operation and request a fresh reset?"):
+                send(process, "cancel")
+                continue
+            enrollment(read_policy(), request["app"], request["operator"], request["account"], request["email"])
+            audit("apply-authorized", request)
+            send(process, "yes")
+        elif event == "result":
+            outcome = message["outcome"]
+            if outcome not in OUTCOMES:
+                raise RecoveryError("Unexpected outcome from recovery worker.")
+            audit(outcome, request)
+            print(OUTCOMES[outcome])
+            return 0 if outcome in ("previewed", "cancelled", "submitted") else 1
+        else:
+            raise RecoveryError("Unexpected response from recovery worker.")
+
+
+OUTCOMES = {
+    "previewed": "Preview complete.",
+    "cancelled": "Cancelled.",
+    "submitted": "Fresh reset submitted to mail transport.",
+    "ineligible": "Account or application is ineligible for local password recovery.",
+    "denied": "Recovery authorization was refused.",
+    "changed": "Account state changed. Start a new preview.",
+    "challenge-failed": "Could not submit the mailbox verification message.",
+    "verification-failed": "Mailbox verification failed or expired.",
+    "retry-required": "Address correction committed. Check reset status before retrying.",
+    "pending": "An unexpired reset exists. Check the mailbox or wait for expiry before retrying.",
+    "failed": "Operation did not complete. Check the operation ID and preview the account before retrying.",
+}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("preview", "recover", "retry"))
+    parser.add_argument("app")
+    parser.add_argument("account")
+    args = parser.parse_args()
+    operator = ssh_operator()
+    if not APP.fullmatch(args.app) or not ACCOUNT.fullmatch(args.account):
+        raise RecoveryError("Invalid application or account.")
+    address = input("Enrolled destination email: ").strip()
+    container = enrollment(read_policy(), args.app, operator, args.account, address)
+    request = dict(action=args.action, app=args.app, operator=operator,
+                   account=args.account, email=address, id=secrets.token_hex(16))
+    print("Application:", args.app, " Account:", args.account, " Operation ID:", request["id"], flush=True)
+    audit("start", request)
+    command = [DOCKER, "exec", "-i", "--user", "genapp-recovery", "--workdir", "/",
+               container, "/usr/bin/php", "-d", "display_errors=0", WORKER]
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          text=True, env=CLEAN_ENV, cwd="/") as process:
+        try:
+            return exchange(process, request)
+        finally:
+            process.stdin.close()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except RecoveryError as exc:
+        sys.exit(str(exc))
+    except (OSError, EOFError, ValueError, KeyError, TypeError, KeyboardInterrupt, getpass.GetPassWarning):
+        sys.exit("Recovery interrupted or installation unavailable. Preview before retrying.")

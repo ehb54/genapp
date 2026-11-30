@@ -129,6 +129,13 @@
                    }
                    ,{
                     "frequency"  : "once",
+                    "output"     : "ajax/ga_password_reset.php",
+                    "inputs"     : [
+                                    { "sys/ga_password_reset.php" : "once" }
+                                   ]
+                   }
+                   ,{
+                    "frequency"  : "once",
                     "output"     : "ajax/joblog.php",
                     "inputs"     : [ 
                                     { "sys/joblog.php" : "once" }

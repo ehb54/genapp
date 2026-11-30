@@ -2,6 +2,7 @@
 header('Content-type: application/json');
 
 require_once "__docroot:html5__/__application__/ajax/ga_db_lib.php";
+require_once dirname(__DIR__) . "/ga_password_reset.php";
 
 session_name( strtoupper( preg_replace('/[^a-zA-Z0-9_]+/', '_', "GENAPP___application__" ) ) ); session_start();
 session_regenerate_id(true); 
@@ -462,28 +463,13 @@ if ( $loginok == 1 )
                                  "lastfailedloginattempts" => 0
                                  );
 
-   if ( $loginusingpendingreset )
-   {
-      $update[ '$set' ][ 'password' ] = $doc[ 'password_reset_hash' ];
-      $update[ '$set' ][ 'expiretime' ] = $doc[ 'password_reset_expires' ];
-      $update[ '$set' ][ 'expiretimes' ] = 0;
-      $update[ '$unset' ][ 'password_reset_hash' ] = 0;
-      $update[ '$unset' ][ 'password_reset_expires' ] = 0;
-      $update[ '$unset' ][ 'password_reset_requested_at' ] = 0;
-      $update[ '$unset' ][ 'password_reset_requested_ip' ] = 0;
-   } else if ( isset( $doc[ 'password_reset_hash' ] ) ) {
-      $update[ '$unset' ][ 'password_reset_hash' ] = 0;
-      $update[ '$unset' ][ 'password_reset_expires' ] = 0;
-      $update[ '$unset' ][ 'password_reset_requested_at' ] = 0;
-      $update[ '$unset' ][ 'password_reset_requested_ip' ] = 0;
-   }
    if ( isset( $doc[ 'expiretimes' ] ) && !$loginusingpendingreset )
    {
        $update[ '$inc' ] = array( "expiretimes" => -1 );
    }
 
-   if ( !ga_db_status( ga_db_update( 'users', '', [ 'name' => $userid ], $update ) ) ) {
-      $results[ 'error' ]  = "Error updating the database. " . $ga_db_errors;
+   if ( !ga_reset_complete_login($doc, $loginusingpendingreset, $update) ) {
+      $results[ 'error' ]  = "Account changed or database update failed";
       $results[ 'status' ] = $addstat . "Unable to update user record";
       unset( $results[ '-close' ] );
       echo (json_encode($results));
@@ -542,69 +528,10 @@ if ( $loginok == 1 )
    {
       $doc = ga_db_output( ga_db_findOne( 'users', '', [ 'name' => $userid ] ) );
 
-      if ( isset( $doc[ 'email' ] ) ) {
-          $email = filter_var( $doc[ 'email' ], FILTER_SANITIZE_EMAIL );
-      }
-
-      if ( !is_string( $email ) || 
-           !strlen( $email ) ||
-           !filter_var( $email, FILTER_VALIDATE_EMAIL ) )
-      {
-         $results[ 'status' ] = $addstat . 'Could not find valid email address associated with this user';
-      } else {
-         try {
-            $newpw = bin2hex( random_bytes( 16 ) );
-         } catch ( Exception $error ) {
-            $results[ 'error' ] = "Unable to prepare password reset";
-            $results[ 'status' ] = $addstat . "Unable to reset password";
-            echo (json_encode($results));
-            exit();
-         }
-
-         if ( PHP_VERSION_ID < 50500 )
-         {
-           $doc[ 'password' ] = crypt( $newpw );
-         } else {
-           $doc[ 'password' ] = password_hash( $newpw, PASSWORD_DEFAULT );
-         }
-
-         $expires = ga_db_date_add_secs( ga_db_output( ga_db_date() ), 60 * 60 );
-
-         $update[ '$set' ] = array(
-                                  "password_reset_hash" => $doc[ 'password' ],
-                                  "password_reset_expires" => $expires,
-                                  "password_reset_requested_at" => $now,
-                                  "password_reset_requested_ip" => isset( $_SERVER[ 'REMOTE_ADDR' ] ) ? $_SERVER[ 'REMOTE_ADDR' ] : "not from an ip"
-                                  );
-
-         $update[ '$unset' ] = array(
-                                    "lastfailedloginattempts" => 0
-                                    );
-         if ( !ga_db_status( ga_db_update( 'users', '', [ 'name' => $userid ], $update ) ) ) {
-            $results[ 'error' ]  = "Error updating the database." . $ga_db_errors;
-            $results[ 'status' ] = $addstat . "Unable to reset password";
-            echo (json_encode($results));
-            unset( $results[ '-close' ] );
-            exit();
-         }
- 
-         require_once "../mail.php";
-         $body = "Now: " . $newpw . "\nExpires in one hour or one use\nPlease change after login";
-
-         if ( mymail( $email, 'reminder', $body ) )
-         {
-            $rollback[ '$unset' ] = array(
-                                           "password_reset_hash" => 0,
-                                           "password_reset_expires" => 0,
-                                           "password_reset_requested_at" => 0,
-                                           "password_reset_requested_ip" => 0
-                                           );
-            ga_db_update( 'users', '', [ 'name' => $userid, 'password_reset_hash' => $doc[ 'password' ] ], $rollback );
-            $results[ 'error' ]  = "Could not send email, mail server is down or not accepting requests";
-            $results[ 'status' ] = $addstat . "Unable to login or send password email";
-         } else {
-            $results[ 'status' ] = $addstat . "Check your registered email address";
-         }
+      $reset = ga_reset_issue($doc, $_SERVER['REMOTE_ADDR'] ?? 'not from an ip');
+      $results['status'] = $addstat . $reset['status'];
+      if (isset($reset['error'])) {
+          $results['error'] = $reset['error'];
       }
    } else {
       $update[ '$set' ] = array(
