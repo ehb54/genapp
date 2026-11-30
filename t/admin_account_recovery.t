@@ -208,6 +208,15 @@ class HostTests(unittest.TestCase):
             self.assertFalse(receipt["old_pending"])
             self.assertEqual(process.wait(timeout=5), 0)
 
+    def test_audit_uses_dedicated_state_directory(self):
+        self.assertEqual(host.AUDIT, Path("/var/lib/genapp-account-recovery/audit.jsonl"))
+        with patch.object(host, "protected", side_effect=host.RecoveryError("unsafe parent")) as check, \
+             patch.object(host.os, "open") as open_log:
+            with self.assertRaises(host.RecoveryError):
+                host.audit("start", {})
+            check.assert_called_once_with(host.AUDIT.parent)
+            open_log.assert_not_called()
+
     def test_enrollment(self):
         policy = {"sample": {"container": "fixture", "operators": {"alice": {"tester": "new@example.test"}}}}
         target = ("sample", "alice", "tester", "new@example.test")

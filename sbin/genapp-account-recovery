@@ -15,7 +15,7 @@ import termios
 from pathlib import Path
 
 POLICY = Path("/etc/genapp/account-recovery.json")
-AUDIT = Path("/var/log/genapp-account-recovery.jsonl")
+AUDIT = Path("/var/lib/genapp-account-recovery/audit.jsonl")
 DOCKER = "/usr/bin/docker"
 WORKER = "/usr/local/libexec/genapp/account-recovery.php"
 CLEAN_ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root", "LANG": "C"}
