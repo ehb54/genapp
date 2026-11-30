@@ -703,6 +703,7 @@
     let overlay = document.getElementById("ui2-login-dialog");
     if (overlay) {
       applyLoginDialogMode(overlay, mandatory);
+      syncLoginPasswordMode(overlay.querySelector("form"));
       resetPasswordControls(overlay);
       overlay.hidden = false;
       if (sameOriginApplicationUrl(appMap.directives?.ui2_auth_providers_url)) {
@@ -742,6 +743,7 @@
     const forgotInput = document.createElement("input");
     forgotInput.type = "checkbox";
     forgotInput.name = "forgotpassword";
+    forgotInput.addEventListener("change", () => syncLoginPasswordMode(form));
     forgot.classList.add("ui2-login-legacy");
     forgot.append(forgotInput, document.createTextNode("Forgot password"));
     form.appendChild(forgot);
@@ -1201,6 +1203,19 @@
     });
   }
 
+  function syncLoginPasswordMode(form) {
+    const reset = form.elements.forgotpassword.checked;
+    const password = form.elements.password;
+    password.disabled = reset;
+    password.required = !reset;
+    form.querySelector(".ui2-password-toggle").disabled = reset;
+    form.querySelector('button[type="submit"]').textContent = reset ? "Request password reset" : "Login";
+    if (reset) {
+      password.value = "";
+      resetPasswordControls(form);
+    }
+  }
+
   async function submitLogin(event) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -1213,11 +1228,12 @@
     if (state.pendingSwitch) {
       formData.set("_switch", state.pendingSwitch);
     }
-    if (!formData.has("forgotpassword")) {
-      formData.delete("forgotpassword");
+    if (requestedPasswordReset) {
+      formData.delete("password");
     }
     submit.disabled = true;
-    setSubmitStatus(status, "Logging in", "pending");
+    form.elements.forgotpassword.disabled = true;
+    setSubmitStatus(status, requestedPasswordReset ? "Requesting password reset" : "Logging in", "pending");
     try {
       const response = await fetch(endpoint, {
         method: "POST",
@@ -1239,6 +1255,7 @@
         const passwordInput = form.elements.password;
         if (forgotInput) {
           forgotInput.checked = false;
+          syncLoginPasswordMode(form);
         }
         if (passwordInput) {
           passwordInput.value = "";
@@ -1263,6 +1280,7 @@
       setSubmitStatus(status, error.message, "error");
     } finally {
       submit.disabled = false;
+      form.elements.forgotpassword.disabled = false;
     }
   }
 

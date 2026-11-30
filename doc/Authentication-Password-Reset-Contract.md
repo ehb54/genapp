@@ -19,6 +19,11 @@ templates when the account uses a local password.
   its hash into the existing one-use password flow, removes the pending-reset
   fields, clears failed-login state, and requires the user to change password.
 - Expired pending credentials do not authenticate.
+- In the UI2 local login form, selecting **Forgot password** requires a valid
+  user ID and clears and disables the password and its visibility control.
+  **Request password reset** submits `forgotpassword=on` and omits the password.
+  Clearing the checkbox restores ordinary password validation. A failed reset
+  submission displays the error and leaves reset mode available for retry.
 - After UI2 receives an accepted reset response, it must return the login form
   to ordinary-login mode before the next submission: clear the reset control
   and password, preserve the user id, and focus the password field.
