@@ -240,6 +240,46 @@
  await api.settleTickDensity(plot);
  check(JSON.stringify(xLabels())===JSON.stringify(['Selected','Reviewed']),'explicit category ticks stay authored');
  check(JSON.stringify(grouped)===groupedSource,'grouped source remains authoritative');
+ // #382: a label can fit in the host padding but cross the exported SVG.
+ Plotly.purge(plot);
+ const edgeData=[{x:[1,2,3],y:[.001,.01,.1],type:'scatter'}];
+ const edgeLayout={width:480,height:370,margin:{l:62,r:30,t:30,b:50},
+   font:{size:14,family:'Arial'},paper_bgcolor:'#fff',
+   yaxis:{type:'log',range:[-3.25,-.75],tickmode:'array',
+     tickvals:[.001,.01,.1],ticktext:['0.00100000','0.01','0.1']}};
+ const edgeSaved=JSON.stringify(edgeLayout);
+ plot.style.paddingLeft='36px';
+ const edgeBounds=()=>plot.querySelector('svg.main-svg').getBoundingClientRect();
+ const edgeLabel=()=>api.tickLabelRows(plot).find(row=>row.name==='yaxis'&&row.text==='0.00100000');
+ await Plotly.newPlot(plot,copy(edgeData),copy(edgeLayout));
+ check(edgeLabel().left>=plot.getBoundingClientRect().left&&edgeLabel().left<edgeBounds().left,
+   'long decade clips at the SVG inside the host');
+ await api.settleTickDensity(plot);
+ check(plot.layout.yaxis.automargin===true&&edgeLabel().left>edgeBounds().left,'native margin clears the full decade');
+ const fitted=JSON.stringify(plot.layout);
+ await api.settleTickDensity(plot);
+ check(JSON.stringify(plot.layout)===fitted,'repeated export fitting is stable');
+ const edgePNG=new Image();
+ edgePNG.src=await Plotly.toImage(plot,{format:'png',scale:2,width:480,height:370});
+ await edgePNG.decode();
+ const raster=document.createElement('canvas');raster.width=edgePNG.width;raster.height=edgePNG.height;
+ const ctx=raster.getContext('2d');ctx.drawImage(edgePNG,0,0);
+ const band=ctx.getImageData(0,Math.floor((edgeLabel().top-edgeBounds().top)*2),
+   Math.floor(plot._fullLayout._size.l*2)-12,Math.floor((edgeLabel().bottom-edgeLabel().top)*2));
+ let firstInk=band.width;
+ for(let i=0;i<band.data.length;i+=4)if(band.data[i]<160)firstInk=Math.min(firstInk,(i/4)%band.width);
+ check(edgePNG.width===960&&firstInk>0&&firstInk<band.width,'PNG contains inset tick glyphs');
+ await Plotly.relayout(plot,{width:810,'margin.l':120});await api.settleTickDensity(plot);
+ check(plot.layout.yaxis.automargin==null&&edgeLabel().left>edgeBounds().left,'release the margin on a clear layout');
+ await Plotly.relayout(plot,{width:480,'margin.l':62});await api.settleTickDensity(plot);
+ check(plot.layout.yaxis.automargin===true,'restore refits the clipped decade');
+ for(const explicit of [false,true]){
+   Plotly.purge(plot);const authored=copy(edgeLayout);authored.yaxis.automargin=explicit;
+   await Plotly.newPlot(plot,copy(edgeData),authored);await api.settleTickDensity(plot);
+   check(plot.layout.yaxis.automargin===explicit,'explicit axis margin preserved '+explicit);
+ }
+ check(JSON.stringify(edgeLayout)===edgeSaved,'source log axis unchanged');
+ plot.style.paddingLeft='';
  result.passed=true;window.tickDensityAcceptance=result;
  document.getElementById('results').textContent=JSON.stringify(result);
 })().catch(error=>{window.tickDensityAcceptance={passed:false,error:error.stack,retention:window.tickRetentionObservations};document.getElementById('results').textContent=JSON.stringify(window.tickDensityAcceptance);});

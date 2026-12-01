@@ -311,3 +311,32 @@ hover text keeps the category wording. Explicit tick arrays and uncollided
 plots are controls. The same fit serves resize, export, and saved-figure
 reconstruction. Reverting the core change and regenerating UI2 restores the
 previous behavior.
+
+### Logarithmic y tick crossing the SVG edge (#382)
+
+The scale-2 PNG from a completed two-panel fit cut the leading zero off
+`0.00100000`. On GenApp `1babd60c48b9`, the tick extended 2.07 CSS pixels
+past the SVG even though it cleared the padded output host. Title and
+neighbor collision checks passed. View tick formatting would change the
+reported label. Title wrapping cleared it only while another title wrapped.
+Applying Plotly's existing axis automargin to the affected display axis
+recovered the complete label at normal and narrow widths on light and dark
+surfaces. No new view selection or export path is needed.
+
+After panel, title and tick spacing settle, the shared fitter compares visible
+outside labels of left logarithmic y axes with the left edge of the rendered
+main SVG. A crossing enables native automargin for that axis. Explicit axis
+and template settings take precedence. The bounded fit restores its own
+display adjustment before measuring a resized or reconstructed figure.
+Responsive autorange padding may follow the available plot width. The
+scientific arrays, scale, tick notation, hover policy and saved figure retain
+their existing contracts. The neutral browser fixture covers an inset SVG,
+a clear layout, resize and restore, authored margins and a scale-2 bitmap.
+Revert the core change and regenerate UI2 to restore the previous behavior.
+
+The owner approved a five-file implementation contingent on a preflight across all
+79 maintained fixtures. At browser widths 550, 760, 1440, 2000 and 760 CSS
+pixels, the 1,185 Lab, React UI2 and native UI2 fixture states had no
+trigger. The reported saved figure, exercised separately in React UI2,
+triggered at all five sizes. See the plotting acceptance matrix for release
+and deployment results.

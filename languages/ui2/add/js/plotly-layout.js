@@ -1220,6 +1220,29 @@
     return true;
   }
 
+  // The SVG, rather than its padded host, is the canvas Plotly exports.
+  function clippedLogTickMarginUpdate(plot) {
+    const full = plot._fullLayout;
+    const eligible = Object.keys(full).filter(name => {
+      if (!/^yaxis\d*$/.test(name)) return false;
+      const axis = full[name];
+      return axis?.type === "log" && (axis.side || "left") === "left" &&
+        axis.visible !== false && axis.showticklabels !== false &&
+        !axis.ticklabelposition?.includes("inside") && !axis.automargin &&
+        !explicitAxisMargin(plot, plot.layout, name);
+    });
+    if (!eligible.length) return null;
+    const svg = plot.querySelector?.("svg.main-svg")?.getBoundingClientRect?.();
+    if (!(svg?.width > 0 && svg.height > 0)) return null;
+    const update = {};
+    for (const row of tickLabelRows(plot)) {
+      if (eligible.includes(row.name) && row.left < svg.left) {
+        update[row.name + ".automargin"] = true;
+      }
+    }
+    return Object.keys(update).length ? update : null;
+  }
+
   function fitAxisTitleClearance(plot, relayout) {
     return applyAxisClearance(plot, relayout, axisTitleClearanceUpdate(plot));
   }
@@ -1242,7 +1265,7 @@
         // Plotly may normalize values in our own tick/title/margin patch.
         // A real range/size/style update during fitting still requests a pass.
         if (!state.internal || Object.keys(event || {}).some(key =>
-            !/^(?:[xy]axis\d*\.(?:tickmode|tickvals|ticktext|tickangle|ticklabelstandoff|title\.standoff|domain)|margin\.[lrtb]|annotations\[\d+\]\.(?:text|xref|yref|x|y|xanchor|yanchor|xshift|yshift|align|showarrow))$/.test(key))) state.schedule();
+            !/^(?:[xy]axis\d*\.(?:tickmode|tickvals|ticktext|tickangle|ticklabelstandoff|automargin|title\.standoff|domain)|margin\.[lrtb]|annotations\[\d+\]\.(?:text|xref|yref|x|y|xanchor|yanchor|xshift|yshift|align|showarrow))$/.test(key))) state.schedule();
       };
       state.afterplot = () => { if (!state.internal) state.schedule(); };
       fittedTickAxes.set(plot, state);
@@ -1335,7 +1358,9 @@
             ? panelArrangementUpdate(plot, arrangement.sourceLayout, arrangement.selection) : null;
           if (panelUpdate) await relayout(panelUpdate);
           const headingsChanged = await fitPanelHeadings(plot, relayout);
-          if (!clearanceChanged && !legendChanged && !panelUpdate && !headingsChanged) break;
+          if (!clearanceChanged && !legendChanged && !panelUpdate && !headingsChanged) {
+            if (!await applyAxisClearance(plot, relayout, clippedLogTickMarginUpdate(plot))) break;
+          }
         }
         if (!state.pending) {
           await fitHoverCoordinates(plot, state, restyle);

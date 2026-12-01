@@ -458,3 +458,31 @@ at 550 and 1240 CSS px viewports in each renderer. The React split pane
 could retain a narrow plot at 1240 CSS px, and the candidate kept every
 category in that pane. Deployed acceptance is tracked in
 [#379](https://github.com/ehb54/zazzie/issues/379).
+
+## Left log-axis tick in the Fit overview PNG (#382)
+
+December 1, 2026. The local baseline was GenApp `1babd60c48b9` with
+application `cfc10636f148`. The 79 catalog fixtures in the Lab, React UI2
+and native UI2 completed 1,185 trigger checks at viewport widths 550, 760,
+1440, 2000 and 760 CSS pixels. None triggered. The separate completed
+Thaumatin job `27cdc7c1-b9a8-410c-9020-2d2971ff64e4` triggered in all
+five baseline React measurements.
+
+On the saved job, baseline scale-2 downloads clipped the leading zero of
+`0.00100000` at column 0. Candidate downloads showed the complete label
+with 53 pixels of clearance at both 550 and 2000 CSS pixel viewport widths,
+on light and slate surfaces. All five legend identities, tick strings and
+scientific series passed comparison. The neutral inset-SVG browser case,
+explicit margin controls, UI2 generation and HTML5 assembly checks passed.
+
+The native TAMC experimental-comparison fixture exhibited the resize
+variation previously recorded for #371. After returning from a 1028 px
+canvas to 668 px, both the pinned baseline and the candidate could retain
+the wide x-axis domain or adopt the narrow domain. No log-axis automargin
+was applied. Both PNGs matched byte for byte at each width, and a separate
+run passed all original layout, editor, and download comparisons.
+
+Across the 79 catalog fixtures, all 237 Lab, React UI2 and native UI2
+comparisons passed, including the isolated native case above. At both
+tested widths, every catalog PNG matched its pinned baseline byte for byte.
+Chart Editor handoff, deliberate edits and JSON and CSV downloads passed.
