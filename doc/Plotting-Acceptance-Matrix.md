@@ -486,3 +486,12 @@ Across the 79 catalog fixtures, all 237 Lab, React UI2 and native UI2
 comparisons passed, including the isolated native case above. At both
 tested widths, every catalog PNG matched its pinned baseline byte for byte.
 Chart Editor handoff, deliberate edits and JSON and CSV downloads passed.
+
+Zazzie3 UI2 generated and verified with GenApp `7940e808`. In the
+completed Thaumatin job, the light and slate scale-2 PNGs measured
+922 × 1160 at the narrow viewport and 2240 × 1160 at the wide viewport.
+The intensity tick began at pixel 53 in all four downloads. Both panels,
+axis titles, tick labels and all five legend entries were visible.
+Expanding, restoring and attaching in a fresh Job Manager window retained
+the full label. Residual hover returned the saved point in both windows.
+Chart Editor preserved the names and x/y data of all five traces.
