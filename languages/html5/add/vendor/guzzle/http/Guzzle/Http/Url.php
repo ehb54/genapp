@@ -41,8 +41,8 @@ class Url
         $parts += $defaults;
 
         // Convert the query string into a QueryString object
-        if ($parts['query'] || 0 !== strlen($parts['query'])) {
-            $parts['query'] = QueryString::fromString($parts['query']);
+        if ($parts['query'] !== null) {
+            $parts['query'] = $parts['query'] === '' ? null : QueryString::fromString($parts['query']);
         }
 
         return new self($parts['scheme'], $parts['host'], $parts['user'],

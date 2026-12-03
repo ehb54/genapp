@@ -38,26 +38,39 @@ unlike(
     'Composer dependency bundle loads without PHP compatibility diagnostics',
 ) or diag($composer_output);
 
-TODO: {
-    local $TODO = 'legacy optional Airavata integration requires replacement or retirement';
-    my ( $thrift_status, $thrift_output ) = run_command(
-        cwd => $repo_root,
-        cmd => [
-            $php,
-            '-d', 'error_reporting=E_ALL',
-            '-d', 'display_errors=stderr',
-            '-r', 'require $argv[1]; echo "autoload-ok\\n";',
-            $thrift_autoload,
-        ],
-    );
-    is( $thrift_status, 0, 'Airavata Thrift dependency bundle loads' )
-        or diag($thrift_output);
-    unlike(
-        $thrift_output,
-        qr/(?:Deprecated|Warning|Fatal error|Parse error):/i,
-        'Airavata Thrift dependency bundle loads without PHP compatibility diagnostics',
-    ) or diag($thrift_output);
+my $query_probe = <<'PHP';
+require $argv[1];
+foreach (array('http://localhost/ws', 'http://localhost/ws?', 'http://localhost/ws?topic=0') as $uri) {
+    echo (string) Guzzle\Http\Url::factory($uri)->getQuery(), "\n";
+}
+PHP
+my ( $query_status, $queries ) = run_command(
+    cwd => $repo_root,
+    cmd => [ $php, '-r', $query_probe, $composer_autoload ],
+);
+is( $query_status, 0, 'WebSocket request URLs with missing or empty queries parse' ) or diag($queries);
+is( $queries, "\n\ntopic=0\n", 'empty and populated request queries survive URL parsing' );
 
+my ( $thrift_status, $thrift_output ) = run_command(
+    cwd => $repo_root,
+    cmd => [
+        $php,
+        '-d', 'error_reporting=E_ALL',
+        '-d', 'display_errors=stderr',
+        '-r', 'require $argv[1]; echo "autoload-ok\\n";',
+        $thrift_autoload,
+    ],
+);
+is( $thrift_status, 0, 'Airavata Thrift dependency bundle loads' )
+    or diag($thrift_output);
+unlike(
+    $thrift_output,
+    qr/(?:Deprecated|Warning|Fatal error|Parse error):/i,
+    'Airavata Thrift dependency bundle loads without PHP compatibility diagnostics',
+) or diag($thrift_output);
+
+TODO: {
+    local $TODO = 'legacy optional Airavata registration helper requires replacement or retirement';
     my ( $register_status, $register_output ) = run_command(
         cwd => $repo_root,
         cmd => [ $php, '-l', $airavata_register ],

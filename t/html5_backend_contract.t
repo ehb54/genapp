@@ -7,7 +7,7 @@ use FindBin;
 use Test::More;
 
 use lib File::Spec->catdir( $FindBin::Bin, 'lib' );
-use GenAppTest qw(php_executable read_file repo_root run_command);
+use GenAppTest qw(generate_fixture_app php_executable read_file repo_root run_command);
 
 my $php = php_executable();
 plan skip_all => 'php is not available on PATH; backend execution contract tests are deferred' if !$php;
@@ -89,4 +89,41 @@ is(
     'cancelled',
     'an explicit cancellation remains authoritative over terminal output'
 );
+my $generated = generate_fixture_app(
+    repo_root => $repo_root, fixture_name => 'minimal_html5',
+    test_dir => $FindBin::Bin, genapp_args => ['-kl'],
+);
+is( $generated->{status}, 0, 'generate the fixture job logger' ) or diag($generated->{output});
+my $logger = read_file( File::Spec->catfile( $generated->{app_dir}, qw(output html5 ajax joblog.php) ) );
+my ($update_source) = $logger =~ /^(function logjobupdate\(.*?^\})/ms;
+ok( defined $update_source, 'generated job status updater is present' );
+my ( $job_fh, $job_path ) = tempfile( SUFFIX => '.php', UNLINK => 1 );
+print {$job_fh} "<?php\n$update_source\n";
+print {$job_fh} <<'PHP';
+function ga_db_open() { return true; }
+function ga_db_status($result) { return $result; }
+function ga_db_output($result) { return $result; }
+function ga_db_date() { return 20; }
+function ga_db_date_secs_diff($end, $start) { return $end - $start; }
+function ga_db_findOne() { return ['status' => $GLOBALS['history'], 'start' => 10]; }
+function ga_db_update($collection, $app, $criteria, $update) {
+    $GLOBALS['written'] = $update;
+    return true;
+}
+foreach ([false, true] as $wrapped) {
+    foreach ([['started'], ['started', 'cancelled']] as $statuses) {
+        $GLOBALS['history'] = $wrapped ? new ArrayObject($statuses) : $statuses;
+        $GLOBALS['written'] = null;
+        if (!logjobupdate('finished', true, false, 'fixture-job')) { exit(1); }
+        if (in_array('cancelled', $statuses, true)) {
+            if (!$GLOBALS['wascancelled'] || $GLOBALS['written'] !== null) { exit(2); }
+        } elseif ($GLOBALS['wascancelled'] || $GLOBALS['written']['$push']['status'] !== 'finished'
+            || $GLOBALS['written']['$set']['duration'] !== 10) { exit(3); }
+    }
+}
+PHP
+close $job_fh;
+my ( $job_status, $job_output ) = run_command( cwd => $repo_root, cmd => [ $php, $job_path ] );
+is( $job_status, 0, 'terminal job updates honor native and BSON-style cancellation histories' ) or diag($job_output);
+
 done_testing();

@@ -26,8 +26,7 @@
  * code. The generated code will *not* include any defined Thrift classes by
  * default, except for the service interfaces. The generated code will populate
  * values into $GLOBALS['THRIFT_AUTOLOAD'] which can be used by the autoload
- * method below. If you have your own autoload system already in place, rename your
- * __autoload function to something else and then do:
+ * method below. Register additional fallback callbacks with:
  * $GLOBALS['AUTOLOAD_HOOKS'][] = 'my_autoload_func';
  *
  * Generate this code using the --gen php:autoload Thrift generator flag.
@@ -36,8 +35,8 @@
 $GLOBALS['THRIFT_AUTOLOAD'] = array();
 $GLOBALS['AUTOLOAD_HOOKS'] = array();
 
-if (!function_exists('__autoload')) {
-  function __autoload($class) {
+if (!function_exists('thrift_autoload')) {
+  function thrift_autoload($class) {
     global $THRIFT_AUTOLOAD;
     $classl = strtolower($class);
     if (isset($THRIFT_AUTOLOAD[$classl])) {
@@ -48,4 +47,5 @@ if (!function_exists('__autoload')) {
       }
     }
   }
+  spl_autoload_register('thrift_autoload');
 }

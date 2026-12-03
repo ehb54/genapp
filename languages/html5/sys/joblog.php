@@ -102,7 +102,7 @@ function logjobupdate( $status, $log_end = false, $error_json_exit = false, $uui
                 ) 
             ) 
            ) {
-           if ( in_array( "cancelled", $doc[ 'status' ] ) ) {
+           if ( in_array( "cancelled", (array) $doc[ 'status' ], true ) ) {
                __~debug:cancel{error_log( "joblogupdate( $status,.. ) skipping end since cancelled uuid: $uuid\n", 3, "/tmp/mylog" );}
                $GLOBALS['wascancelled'] = true;
                return true;
@@ -425,7 +425,8 @@ function clearprojectlock( $projectdir,  $error_json_exit = false )
    $GLOBALS[ 'lasterror' ] = "";
    $GLOBALS[ 'lastnotice' ] = "";
 
-   $dk = end( explode( "/", $projectdir ) );
+   $parts = explode( "/", $projectdir );
+   $dk = end( $parts );
    if ( !isprojectlocked( $projectdir, $error_json_exit ) )
    {
       $GLOBALS[ 'lastnotice' ] = "Project '$dk' is not locked. ";

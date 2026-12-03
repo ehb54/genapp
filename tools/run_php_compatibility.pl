@@ -41,7 +41,7 @@ my @tests = qw(
     t/html5_backend_contract.t
     t/html5_action_button.t
     t/job_event_cache.t
-    t/submission_upload_cleanup.t
+    t/rejected_input_upload_http.t
     t/unit_tests/html5_mixed_file_selection.t
     t/html5_password_reset.t
     t/unit_tests/html5_language_overrides.t

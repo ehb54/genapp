@@ -222,7 +222,7 @@ if ( $loginok ) {
 
             $ext = 0;
             do {
-                $doc[ 'name' ] = "_canceled_" . ( $ext ? "${ext}_" : "" ) . $orgname;
+                $doc[ 'name' ] = "_canceled_" . ( $ext ? "{$ext}_" : "" ) . $orgname;
                 $ext++;
             } while ( ga_db_status( ga_db_findOne( 'users', '', [ 'name' => $doc[ 'name' ] ] ) ) );
 
