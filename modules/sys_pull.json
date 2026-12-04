@@ -6,6 +6,8 @@
     "noreset"  : "true",
     "resource"     : "local",
     "fields"   : [
+                  { "role": "input", "id": "next_job_environment", "type": "integer" },
+                  { "role": "input", "id": "aihelperpreference", "type": "integer" },
                   {
                    "role"     : "input",
                    "id"       : "label1",

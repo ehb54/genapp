@@ -33,27 +33,27 @@ if ( !isset( $_REQUEST[ '_logon' ] ) || !strlen( $_REQUEST[ '_logon' ] ) )
 }
 $logon = $_REQUEST[ '_logon' ];
 
-function expand_dir( $dir ) {
-
-   $result = array();
-
-   $cdir = array_diff( scandir( $dir ), array('..', '.') );
-
-   foreach ($cdir as $key => $value)
-   {
-       $f = $dir . DIRECTORY_SEPARATOR . $value;
-       if ( is_dir( $f ) )
-       {
-           $result = array_merge( $result,  expand_dir( $f ) );
-       }
-       else
-       {
-           $result[ $f ] = true;
-       }
-   }
-  
-   return $result;
-};
+function collect_download_files( $path, &$files ) {
+    // A disappearing input or a symlink invalidates the entire selection.
+    if ( is_link( $path ) || !is_readable( $path ) || realpath( $path ) !== getcwd() . '/' . $path ) {
+        return false;
+    }
+    if ( is_file( $path ) ) {
+        $files[$path] = true;
+        return true;
+    }
+    $entries = is_dir( $path ) ? @scandir( $path ) : false;
+    if ( $entries === false ) {
+        return false;
+    }
+    foreach ( array_diff( $entries, ['.', '..'] ) as $name ) {
+        if ( strpbrk( $name, "\r\n" ) !== false ||
+             !collect_download_files( "$path/$name", $files ) ) {
+            return false;
+        }
+    }
+    return true;
+}
 
 if ( isset( $_REQUEST[ '_udphost' ] ) &&
      isset( $_REQUEST[ '_udpport' ] ) &&
@@ -62,20 +62,6 @@ if ( isset( $_REQUEST[ '_udphost' ] ) &&
     $udp_socket = socket_create(AF_INET, SOCK_DGRAM, SOL_UDP);
     $udpmsg = Array( "_uuid"    => $_REQUEST[ '_uuid' ] );
 }
-
-function unique_file_list( $filelist ) {
-// take an base64 array of list, make a set (values as array keys), find any directories and fully expand
-    $uniq = array();
-    foreach ( $filelist as $v ) {
-        $v = base64_decode( $v );
-        $uniq[ $v ] = true;
-        if ( is_dir( $v ) )
-        {
-            $uniq = array_merge( $uniq, expand_dir( $v ) );
-        }
-    }
-    return $uniq;
-};
 
 if ( !isset( $_REQUEST[ 'compression' ] ) )
 {
@@ -119,60 +105,31 @@ if ( isset( $udpmsg ) ) {
                    $_REQUEST[ '_udpport' ] );
 }
 
-$selfiles = array_keys( unique_file_list( $_REQUEST[ 'selectedfiles' ] ) );
-
-if ( $_REQUEST[ 'compression' ] == "no" )
-{
-// simply create a set of links 
-   $result[ 'outfiles' ] = array();
-   foreach ( $selfiles as  $v )
-   {
-   //       $v =  base64_decode( $v );
-       if ( !is_dir( "$dir$v" ) )
-       {
-           if ( !file_exists( "$dir$v" ) )
-           {
-              if ( isset( $result[ 'missing files' ] ) )
-              {
-                  $result[ 'missing files' ] .= " $v";
-              } else {
-                  $result[ 'missing files' ] = $v;
-              }
-           } else {
-              array_push( $result[ 'outfiles' ], "$userdir$v" );
-           }
-       }
-   }
-   $result[ "status" ] = "";
-   echo json_encode( $result );
-   exit();
+if ( !is_array( $_REQUEST['selectedfiles'] ) ) {
+    echo json_encode( ['error' => 'Invalid file selection'] );
+    exit();
 }
-
-// make an array of files
-
-$outfiles = array();
-
-// $preg_remove_user = '/^' . $_SESSION[ $window ][ 'logon' ] . '\//';
-
-foreach ( $selfiles as  $v )
-// foreach ( $_REQUEST[ 'selectedfiles' ] as $k => $v )
-{
-    //  $v =  base64_decode( $v );
-    if ( !is_dir( "$dir$v" ) )
-    {
-        if ( !file_exists( "$dir$v" ) )
-        {
-           if ( isset( $result[ 'missing files' ] ) )
-           {
-               $result[ 'missing files' ] .= " $v";
-           } else {
-               $result[ 'missing files' ] = $v;
-           }
-        } else {
-//           array_push( $outfiles, preg_replace( $preg_remove_user, "", $v ) );
-           array_push( $outfiles, $v );
-        }
+$files = [];
+foreach ( $_REQUEST['selectedfiles'] as $encoded ) {
+    $path = is_string( $encoded ) ? base64_decode( $encoded, true ) : false;
+    if ( $path !== false && substr( $path, 0, 2 ) === './' ) {
+        $path = substr( $path, 2 );
     }
+    if ( $path === false || $path === '' || strpbrk( $path, "\r\n\0" ) !== false ||
+         !collect_download_files( $path, $files ) ) {
+        echo json_encode( ['error' => 'A selected file or directory is missing or unreadable. Refresh the listing and retry.'] );
+        exit();
+    }
+}
+$outfiles = array_keys( $files );
+
+if ( $_REQUEST['compression'] === 'no' ) {
+    $links = [];
+    foreach ( $outfiles as $path ) {
+        $links[] = "$userdir$path";
+    }
+    echo json_encode( ['status' => '', 'outfiles' => $links] );
+    exit();
 }
 
 if ( !count( $outfiles ) )
@@ -229,7 +186,7 @@ $target = $odir . "/" . $pkgname . $suffix;
 $filelist = $odir . "/_file_list";
 
 ob_start();
-if ( false === file_put_contents( $filelist, join( "\n", $outfiles ) . "\n" ) )
+if ( false === file_put_contents( $filelist, join( "\n", array_map( function ( $path ) { return "./$path"; }, $outfiles ) ) . "\n" ) )
 {
    $cont = ob_get_contents();
    ob_end_clean();
@@ -254,25 +211,19 @@ if ( isset( $udpmsg ) ) {
                    $_REQUEST[ '_udpport' ] );
 }
 
-$cmd = "cat $filelist | $cmd $target $add";
+$cmd .= " " . escapeshellarg( $target ) . $add . " < " . escapeshellarg( $filelist );
 
 switch ( $pid = pcntl_fork() ) {
     case -1 : {
         $result[ "status" ] = "";
-        $result[ error ] = "Server error: unable to create process";
-        break;
+        $result[ 'error' ] = "Server error: unable to create process";
+        echo json_encode( $result );
+        exit();
     }
 
     case 0 : {
-        ob_start();
-        exec ( $cmd );
-        $cont = ob_get_contents();
-        ob_end_clean();
-        if ( strlen( $cont ) ) {
-            $result[ 'archiving reported' ] = $cont;
-        }
-        exit;
-        break;
+        exec( $cmd, $command_output, $exit_code );
+        exit( $exit_code );
     }        
 
     default : {
@@ -314,10 +265,9 @@ switch ( $pid = pcntl_fork() ) {
         if ( !pcntl_waitpid( $pid, $status, WNOHANG ) ) {
             do {
                 $res = pcntl_waitpid( $pid, $status, WNOHANG );
-                if ( $udpmsg && !$res && !( ++$count % 5 ) ) {
+                if ( isset( $udpmsg ) && !$res && !( ++$count % 5 ) ) {
                     clearstatcache();
-                    $stat = stat( $target );
-                    $sz = $stat[ 'size' ];
+                    $sz = is_file( $target ) ? filesize( $target ) : 0;
                     $sx = 'b';
                     if ( $sz > 1024 )
                     { 
@@ -363,6 +313,14 @@ switch ( $pid = pcntl_fork() ) {
         }
         break;
     }        
+}
+
+if ( !pcntl_wifexited( $status ) || pcntl_wexitstatus( $status ) !== 0 || !is_file( $target ) ) {
+    if ( is_file( $target ) ) {
+        unlink( $target );
+    }
+    echo json_encode( ['error' => 'Could not archive the entire selection. Refresh the listing and retry.'] );
+    exit();
 }
 
 clearstatcache();

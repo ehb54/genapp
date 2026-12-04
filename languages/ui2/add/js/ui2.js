@@ -137,6 +137,7 @@
       conn: null,
       url: "",
       ready: false,
+      retryDelay: 2000,
       subscribedUuid: ""
     },
     lastLegacyMessageKey: "",
@@ -333,7 +334,13 @@
       openWebSocketSession(wsUrl);
     } catch (error) {
       setWebSocketStatus("error", `WebSocket unavailable: ${error.message}`);
+      retryWebSocket();
     }
+  }
+
+  function retryWebSocket() {
+    window.setTimeout(initWebSocket, state.ws.retryDelay);
+    state.ws.retryDelay = Math.min(30000, state.ws.retryDelay * 2);
   }
 
   function openWebSocketSession(wsUrl) {
@@ -345,6 +352,7 @@
       wsUrl,
       () => {
         state.ws.ready = true;
+        state.ws.retryDelay = 2000;
         setWebSocketStatus("ok", "WebSocket connected");
         subscribeRuntimeMessages("keepalive");
         if (state.activeJob?.uuid) {
@@ -356,11 +364,10 @@
         state.ws.conn = null;
         state.ws.subscribedUuid = "";
         setWebSocketStatus("error", "WebSocket disconnected; polling is still active");
+        retryWebSocket();
       },
       {
-        skipSubprotocolCheck: true,
-        maxRetries: 60,
-        retryDelay: 2000
+        skipSubprotocolCheck: true
       }
     );
   }
@@ -2588,6 +2595,7 @@
 
   function projectCreationFormData(name, description) {
     const formData = new FormData();
+    formData.set("_settings_scope", "project");
     formData.set("newproject", "on");
     formData.set("newproject-newprojectname", stringValue(name).trim());
     formData.set("newproject-newprojectdesc", stringValue(description));
@@ -6091,6 +6099,7 @@
     const section = el("section", "ui2-section ui2-system-tool ui2-user-config");
     const form = el("form", "ui2-utility-form");
     form.noValidate = true;
+    form.dataset.settingsScope = "settings";
     form.dataset.requiredPasswordChange = options.requiredPasswordChange === true ? "true" : "false";
     const projectContext = document.createElement("input");
     projectContext.type = "hidden";
@@ -6778,6 +6787,10 @@
   function buildUtilityFormData(form, module) {
     const activeValues = syncFormValues(form);
     const formData = new FormData();
+    const settings = form.dataset.settingsScope === "settings";
+    if (settings) {
+      formData.set("_settings_scope", "settings");
+    }
     fieldControls(form).forEach((control) => {
       if (control.disabled || control.type === "radio" && !control.checked) {
         return;
@@ -6785,10 +6798,17 @@
       if (control.dataset.ui2LocalPreference) {
         return;
       }
+      const id = control.dataset.fieldId || "";
+      if (settings && control.type === "checkbox" &&
+          (id === "visible" || id === "next_job_environment" || id.startsWith("_setgroup_groups_"))) {
+        if (!control.closest(".ui2-hidden") && !control.closest(".ui2-output-field")) {
+          formData.set(id, control.checked ? "on" : "off");
+        }
+        return;
+      }
       if (control.type === "checkbox" && !control.checked) {
         return;
       }
-      const id = control.dataset.fieldId || "";
       if (id && !Object.prototype.hasOwnProperty.call(activeValues, id)) {
         return;
       }
@@ -14679,6 +14699,7 @@
       namedProjectNames,
       projectDisplayName,
       projectCreationFormData,
+      buildUtilityFormData,
       normalizeAiHelperStatus,
       normalizeAiHelperEndpointState,
       aiHelperEnabledForUser,

@@ -163,7 +163,7 @@ function ga_db_findOne( $coll, $appname, $query, $projection = [], $options = []
 
     foreach ( $options_key as $v ) {
         if ( isset( $options[ $v ] ) ) {
-            array_push( $options_findOne, [ $v => $options[v] ] );
+            $options_findOne[ $v ] = $options[ $v ];
         }
     }
 
@@ -419,7 +419,7 @@ function ga_db_find( $coll, $appname = "__application__", $query = [], $projecti
 
     foreach ( $options_key as $v ) {
         if ( isset( $options[ $v ] ) ) {
-            array_push( $options_find, [ $v => $options[$v] ] );
+            $options_find[ $v ] = $options[ $v ];
         }
     }
 

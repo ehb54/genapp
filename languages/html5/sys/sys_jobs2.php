@@ -120,24 +120,22 @@ if ( !isset( $_REQUEST[ "_tree" ] ) &&
            $details = $job[ 'details' ];
        } 
 
-       if ( isset( $doc[ 'status'] ) ) {
-           $job['status'] = (array) $job['status'];
-       }
+       $active_status = ga_job_has_active_status( $job );
 
-       $locked = isprojectlocked( $job[ 'directory' ] );
+       $locked = isset( $job['directory'] ) && isprojectlocked( $job['directory'] );
        if ( isset( $job[ 'directory' ] ) && $locked ) {
           if ( !strlen( $project ) )
           {
               $project = 'no_project_specified';
           }
-          if ( isset( $job[ 'status' ] ) && count( $job[ 'status' ] ) && end($job[ 'status' ]) != 'failed' && end($job[ 'status' ]) != 'finished' && end($job[ 'status' ]) != 'cancelled'  )
+          if ( $active_status )
           {
               $project = "<font color='red'>$project</font>";
           } else {
               $project = "<font color='yellow'>$project</font>";
           }
        } else {
-          if ( isset( $job[ 'status' ] ) && count( $job[ 'status' ] ) && end($job[ 'status' ]) != 'failed' && end($job[ 'status' ]) != 'finished' && end($job[ 'status' ]) != 'cancelled'  )
+          if ( $active_status )
           {
               $project = "<font color='green'>$project</font>";
           }
@@ -188,14 +186,14 @@ if ( !isset( $_REQUEST[ "_tree" ] ) &&
        $row[ "cells" ][] = array( "value" => small_string( $job["menu"] . "/" . $job["module"] ) );
        $row[ "cells" ][] = array( "value" => small_string( $project ) );
        __~jobdetails{$row[ "cells" ][] = array( "value" => small_string( $details ) );}
-       $row[ "cells" ][] = array( "value" => small_string( isset( $job["start"] ) ? date( "Y M d H:i:s T", ga_db_date_secs( $job["start"] ) ): "unknown", 2 ) );
+       $row[ "cells" ][] = array( "value" => small_string( isset( $job["start"] ) ? date( "Y M d H:i:s T", (int) ga_db_date_secs( $job["start"] ) ): "unknown", 2 ) );
        $row[ "cells" ][] = array( "value" => intval( isset( $job["start"] ) ? ga_db_date_secs( $job["start"] ) : 0 ) );
        if ( $endasprogress )
        {
           $row[ "cells" ][] = array( "value" => small_string( $job["end"], 2 ) );
           $row[ "cells" ][] = array( "value" => intval( 100000 * $GLOBALS[ 'cached_progress' ] ) );
        } else {
-          $row[ "cells" ][] = array( "value" => small_string( isset( $job["end"] ) ? date( "Y M d H:i:s T", ga_db_date_secs( $job["end"] ) ) : "", 2 ) );
+          $row[ "cells" ][] = array( "value" => small_string( isset( $job["end"] ) ? date( "Y M d H:i:s T", (int) ga_db_date_secs( $job["end"] ) ) : "", 2 ) );
           $row[ "cells" ][] = array( "value" => intval( isset( $job["end"] ) ? ga_db_date_secs( $job["end"] ) : 0 ) );
            if ( isset( $job["end"] ) ) {
                $recenttime = time() - ga_db_date_secs( $job["end"] );
@@ -298,12 +296,10 @@ if ( isset( $_REQUEST[ "_tree" ] ) ) {
         {
             $project =  $job[ "project" ];
         }
-        if ( isset( $doc[ 'status'] ) ) {
-            $job['status'] = (array) $job['status'];
-        }
+        $active_status = ga_job_has_active_status( $job );
         if ( isset( $job[ 'directory' ] ) && isprojectlocked( $job[ 'directory' ] ) )
         {
-            if ( isset( $job[ 'status' ] ) && count( $job[ 'status' ] ) && end($job[ 'status' ]) != 'failed' && end($job[ 'status' ]) != 'finished' && end($job[ 'status' ]) != 'cancelled' )
+            if ( $active_status )
             {
                 $project = "<font color='red'>$project</font>";
             } else {
@@ -321,10 +317,10 @@ if ( isset( $_REQUEST[ "_tree" ] ) ) {
         if ( isset( $job[ "start" ] ) )
         {
             $time = ga_db_date_secs( $job[ "start" ] );
-            $ym  = date( "Y-m",     $time );
-            $d   = date( "d",       $time );
-            $hr  = date( "H",       $time );
-            $hms = date( "H:i:s T", $time );
+            $ym  = date( "Y-m",     (int) $time );
+            $d   = date( "d",       (int) $time );
+            $hr  = date( "H",       (int) $time );
+            $hms = date( "H:i:s T", (int) $time );
         } else {
             $time = 0;
             $ym  = "unknown";
@@ -437,11 +433,9 @@ if ( isset( $_REQUEST[ "_asuser" ] ) ) {
         if ( isset( $job[ 'details' ] ) ) {
             $details = $job[ 'details' ];
         } 
-        if ( isset( $doc[ 'status'] ) ) {
-            $job['status'] = (array) $job['status'];
-        }
+        $active_status = ga_job_has_active_status( $job );
         if ( isset( $job[ 'directory' ] ) && isprojectlocked( $job[ 'directory' ] ) ) {
-            if ( isset( $job[ 'status' ] ) && count( $job[ 'status' ] ) && end($job[ 'status' ]) != 'failed' && end($job[ 'status' ]) != 'finished' && end($job[ 'status' ]) != 'cancelled' ) {
+            if ( $active_status ) {
                 $project = "<font color='red'>$project</font>";
             } else {
                 $project = "<font color='yellow'>$project</font>";
@@ -457,7 +451,7 @@ if ( isset( $_REQUEST[ "_asuser" ] ) ) {
         if ( isset( $job[ "start" ] ) )
         {
             $time = ga_db_date_secs( $job[ "start" ] );
-            $date  = date( "Y-m-d H:i:s T",     $time );
+            $date  = date( "Y-m-d H:i:s T",     (int) $time );
         } else {
             $time = 0;
             $date = "unknown";
@@ -505,3 +499,9 @@ if ( isset( $_REQUEST[ "_asuser" ] ) ) {
     echo $html_jobinfo;
 }
 
+
+function ga_job_has_active_status( $job ) {
+    $history = (array) ( $job['status'] ?? [] );
+    $last = end( $history );
+    return is_string( $last ) && $last !== '' && !in_array( $last, ['failed', 'finished', 'cancelled'], true );
+}

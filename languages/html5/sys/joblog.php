@@ -636,7 +636,7 @@ function active_project_names( $user, $error_json_exit = false )
             foreach ( $doc[ 'project' ] as $entry ) {
                 foreach ( (array) $entry as $name => $metadata ) {
                     if ( preg_match( '/^[a-zA-Z0-9_]+$/', $name ) ) {
-                        $names[] = $name;
+                        $names[] = (string) $name;
                     }
                 }
             }
@@ -672,7 +672,7 @@ function remove_active_projects( $user, $projects, $error_json_exit = false )
     foreach ( $existing_projects as $entry ) {
         $kept = array();
         foreach ( (array) $entry as $name => $metadata ) {
-            if ( !in_array( $name, $projects, true ) ) {
+            if ( !in_array( (string) $name, $projects, true ) ) {
                 $kept[ $name ] = $metadata;
             }
         }

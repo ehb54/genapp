@@ -599,6 +599,30 @@ assert.strictEqual(hooks.plotPresentationForOutput(hoverSelectionHost).hover_tra
 hooks.state.view=hoverSelectionView;
 if (process.env.UI2_HOVER_SELECTION_ONLY === "1") process.exit(0);
 
+const preferenceForm = createNode("form");
+preferenceForm.dataset.settingsScope = "settings";
+function addPreference(id, checked, disabled) {
+  const input = createNode("input");
+  input.dataset.fieldId = id;
+  input.type = "checkbox";
+  input.checked = checked;
+  input.disabled = disabled;
+  preferenceForm.appendChild(input);
+}
+addPreference("visible", false, false);
+addPreference("next_job_environment", true, false);
+addPreference("_setgroup_groups_staff", false, false);
+addPreference("_setgroup_groups_hidden", true, true);
+const preferences = hooks.buildUtilityFormData(preferenceForm, {});
+assert.strictEqual(preferences.get("_settings_scope"), "settings");
+assert.strictEqual(preferences.get("visible"), "off");
+assert.strictEqual(preferences.get("next_job_environment"), "on");
+assert.strictEqual(preferences.get("_setgroup_groups_staff"), "off");
+assert.strictEqual(preferences.get("_setgroup_groups_hidden"), undefined);
+
+assert.strictEqual(hooks.projectCreationFormData("example", "").get("_settings_scope"), "project");
+if (process.env.UI2_SETTINGS_ONLY === "1") process.exit(0);
+
 const numericSavedFigure = {data:[{type:"scatter",x:[0.04515],y:[0.01965],error_y:{array:[0.0008006]}}],layout:{yaxis:{type:"log"}}};
 const numericSavedBefore = JSON.stringify(numericSavedFigure);
 window.GenAppUi2App.directives = {ui2_plotly_hover_number_format:".5e"};
@@ -1107,6 +1131,7 @@ assert.strictEqual(hooks.projectDisplayName("analysis_1"), "analysis_1", "UI2 pr
 
 hooks.state.session = { logon: "Joseph", project: "no_project_specified" };
 const projectCreationData = hooks.projectCreationFormData("  first_project  ", "Initial work");
+assert.strictEqual(projectCreationData.get("_settings_scope"), "project", "project creation is a partial settings update");
 assert.strictEqual(projectCreationData.get("newproject"), "on", "project creation enables the legacy new-project action");
 assert.strictEqual(projectCreationData.get("newproject-newprojectname"), "first_project", "project creation trims and submits the legacy repeated name");
 assert.strictEqual(projectCreationData.get("newproject-newprojectdesc"), "Initial work", "project creation submits the optional description");

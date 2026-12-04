@@ -98,9 +98,9 @@ function get_userinfo( $error_json_exit = false ) {
                    "name"                => $name
                    ,"email"              => $email === "" ? "" : "<a class='title' href='mailto:" . $email . "'>" . $email . "</a>"
                    ,"group"              => isset( $v[ 'group' ] ) ? $v[ 'group' ] : ""
-                   ,"projects"           => count( $v[ 'project' ] )
-                   ,"last-login"         => isset( $v["lastlogin"] ) ? date( "Y M d H:i T", ga_db_date_secs( $v["lastlogin"] ) ) : ""
-                   ,"registered"         => isset( $v["registered"] ) ? date( "Y M d H:i T", ga_db_date_secs( $v["registered"] ) ) : ""
+                   ,"projects"           => ( is_countable( $v['project'] ?? null ) ? count( $v['project'] ) : 0 )
+                   ,"last-login"         => isset( $v["lastlogin"] ) ? date( "Y M d H:i T", (int) ga_db_date_secs( $v["lastlogin"] ) ) : ""
+                   ,"registered"         => isset( $v["registered"] ) ? date( "Y M d H:i T", (int) ga_db_date_secs( $v["registered"] ) ) : ""
                    ,"jobs-not-removed"   => $jobcount
                    ,"running"            => isset( $runcount[ $name ] ) ? $runcount[ $name ] : 0
                    ,"admin"              => in_array( $v[ 'name' ], $appconfig->restricted->admin ) ? "yes" : ""
@@ -267,7 +267,7 @@ $results = [];
 get_html_userinfo( true );
 __~external_auth_policy{require_once dirname(__DIR__, 3) . '/ui2/auth/policy.php'; if (function_exists('ga_external_auth_user_management_html')) { $html_userinfo = ga_external_auth_user_management_html($html_userinfo); }}
 
-$results[ 'sysuserreport' ] = "<p>Server time " . date( "Y M d H:i:s T", $nowsecs ) . "</p>" . "<p>User count " . count( $userinfo[ 'data' ] ) . "</p>" . $html_userinfo;
+$results[ 'sysuserreport' ] = "<p>Server time " . date( "Y M d H:i:s T", (int) $nowsecs ) . "</p>" . "<p>User count " . count( $userinfo[ 'data' ] ) . "</p>" . $html_userinfo;
 
 echo json_encode( $results );
 

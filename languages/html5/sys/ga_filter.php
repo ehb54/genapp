@@ -2,6 +2,15 @@
 
 __~external_auth_policy{if (isset($_REQUEST['_window'])) { require_once dirname(__DIR__, 2) . '/ui2/auth/policy.php'; if (function_exists('ga_external_auth_enforce_session')) { ga_external_auth_enforce_session('authenticated_request', $_REQUEST['_window']); } }}
 
+// Preserve the original string filter's treatment of quotes and tag boundaries.
+function ga_filter_string( $value ) {
+    if ( is_array( $value ) || is_object( $value ) ) {
+        return false;
+    }
+    $quoted = str_replace( ["'", '"'], ['&#39;', '&#34;'], (string) $value );
+    return strip_tags( preg_replace( '/<(?=[\x09-\x0d ])/', '<x', $quoted ) );
+}
+
 function ga_sanitize_validate( $modjson, $inputs, $modulename ) {
 
     __~debug:validate{error_log("\n================================================================================\n", 3, '/tmp/validatelog' );}
@@ -144,6 +153,10 @@ function ga_sanitize_validate( $modjson, $inputs, $modulename ) {
                 $req_ids = $decodepath;
 	};
 
+if ( strpos( $k, '_setgroup_groups_' ) === 0 ) {
+            $req_ids = '_setgroup_groups';
+        }
+
 # search type in module json
         $found_id = false;	
 	foreach ( $modjson_merge as $new_k => $new_v ) {
@@ -163,6 +176,11 @@ function ga_sanitize_validate( $modjson, $inputs, $modulename ) {
 	    };
 	}; 
     
+
+        if ( $req_types[$k] === 'checkbox' && ( $inputs['_settings_scope'] ?? '' ) === 'settings' &&
+             in_array( $k, ['visible', 'next_job_environment'], true ) ) {
+            $options['regexp'] = '/^(on|off)$/';
+        }
 
 # keys starting with jqg_jobgrid
         if ( substr( $k, 0, 12 ) == "jqg_jobgrid_") {
@@ -184,7 +202,7 @@ function ga_sanitize_validate( $modjson, $inputs, $modulename ) {
             #echo ( $fid->id . "\n" );
             if ( $req_types[ $k ] == $fid->id ) {
 		$filter_name[ $k ] = $fid->type;
-		if ( isset ( $fid->pattern ) && !isset( $options->regexp ) ) {
+		if ( isset ( $fid->pattern ) && !isset( $options["regexp"] ) ) {
 	            $options += array( "regexp" => "/" . $fid->pattern . "/" );
 		};
 		$v_options[ $k ] = array( "options" => $options );
@@ -242,9 +260,9 @@ function ga_sanitize_validate( $modjson, $inputs, $modulename ) {
 	    case "string":
 	        if ( !( $req_v === "" ) && !$found_html) {
                     $sanitize_requested[ $k ] = "Y";     
-		    $v_sanitize = filter_var( $req_v, FILTER_SANITIZE_STRING );
+		    $v_sanitize = ga_filter_string( $req_v );
 		    $sanitize[ $k ] =  $v_sanitize ;
-		    if ( !( filter_var ( $v_sanitize, FILTER_VALIDATE_REGEXP, $v_options[ $k ] ) ) ) {
+		    if ( filter_var( $v_sanitize, FILTER_VALIDATE_REGEXP, $v_options[$k] ) === false ) {
 			    $validate[ $k ] = "failed"; 
 		    };
 		} else {
@@ -256,12 +274,14 @@ function ga_sanitize_validate( $modjson, $inputs, $modulename ) {
 		$sanitize_requested[ $k ] = "Y";
 		$sanitize[ $k ] = [];
 		$validate_array = [];
-                if  ( isset( $req_v ) && !( sizeof( $req_v ) == 0 ) ) {
+                if ( !is_array( $req_v ) ) {
+                    $validate[$k] = 'failed';
+                } else if ( $req_v ) {
 		    $sanitize_requested[ $k ] = "Y"; 
                     foreach ( $req_v as $new_v ) {
-                        $v_sanitize = filter_var( $new_v, FILTER_SANITIZE_STRING );
+                        $v_sanitize = ga_filter_string( $new_v );
 			array_push( $sanitize[ $k ], $v_sanitize );
-			if ( ! (filter_var ( $v_sanitize, FILTER_VALIDATE_REGEXP, $v_options[ $k ] ) ) ) {
+			if ( filter_var( $v_sanitize, FILTER_VALIDATE_REGEXP, $v_options[$k] ) === false ) {
 			    array_push( $validate_array, "failed" );
 			} else {
 			    array_push( $validate_array, "success" );
@@ -335,7 +355,8 @@ function ga_sanitize_validate( $modjson, $inputs, $modulename ) {
     };
 
     foreach ( $validate as $k => $v ) {
-        $sprint = sprintf( $format, "## " . $k , $inputs[ $k ] , $req_types[ $k ], $filter_name[ $k ], $sanitize_requested[ $k ] ,  $v , json_encode( $v_options[ $k ] ) );    
+        $display_value = is_array( $inputs[$k] ) ? json_encode( $inputs[$k] ) : $inputs[$k];
+        $sprint = sprintf( $format, "## " . $k , $display_value , $req_types[ $k ], $filter_name[ $k ], $sanitize_requested[ $k ] ,  $v , json_encode( $v_options[$k] ?? [] ) );
 	__~debug:validate{error_log( $sprint ,3 , '/tmp/validatelog' );}
 
 	if ( isset( $sanitize[ $k ] ) && !( $sanitize[ $k ] == $inputs[ $k ] ) ) {
@@ -348,7 +369,7 @@ function ga_sanitize_validate( $modjson, $inputs, $modulename ) {
 	    if ( $inputs[ $k ] == "" ) {
                 $inputs[ $k ] = "empty" ;
             };
-            $results[ "error" ] = "Invalid inputs " . $k . " => " . $inputs[ $k ] . " found\n";
+            $results[ "error" ] = "Invalid inputs " . $k . " => " . $display_value . " found\n";
 	    __~debug:validate{error_log( "   WARNING: Invalid value '" . $inputs[ $k ] . "' for '". $k ."' \n", 3, '/tmp/validatelog' );}
 #	    break;
 	  };

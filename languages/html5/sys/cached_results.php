@@ -192,15 +192,16 @@ function get_cached( $error_json_exit = false ) {
 
    foreach ( $all_results_sorted as $v ) {
        $html_out .= "<tr>";
-       // $ahref = "<a href=?_switch=" . urlencode( $v2[ 'vs:' ][ 'menu' ] . '/' . $v2[ 'vs:' ][ 'module' ] . '/' . $v2[ 'vs:' ][ 'project' ] . '/' . $v2[ 'vs:' ][ 'jobid' ] ) . ">";
-       foreach ( $v as $k2 => $v2 ) {
-           if ( $k2 != "vs:" ) {
-               // $html_out .= "<td>$ahref$v2</a></td>";
-               $html_out .= "<td>$v2</td>";
+       foreach ( $v as $cell ) {
+           if ( is_array( $cell ) && isset( $cell[ 'vs:' ] ) ) {
+               $record = $cell[ 'vs:' ];
+               $target = $record[ 'menu' ] . '/' . $record[ 'module' ] . '/' . $record[ 'project' ] . '/' . $record[ 'jobid' ];
+               $html_out .= "<td><a href=?_switch=" . urlencode( $target ) . ">view</a></td>";
            } else {
-               $html_out .= "<td><a href=?_switch=" . urlencode( $v2[ 'vs:' ][ 'menu' ] . '/' . $v2[ 'vs:' ][ 'module' ] . '/' . $v2[ 'vs:' ][ 'project' ] . '/' . $v2[ 'vs:' ][ 'jobid' ] ) . ">view</a></td></tr>";
+               $html_out .= "<td>$cell</td>";
            }
        }
+       $html_out .= "</tr>";
        $count++;
    }
 

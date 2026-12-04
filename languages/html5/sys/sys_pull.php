@@ -78,7 +78,7 @@ if ( $_REQUEST[ '_logon' ] != $_SESSION[ $window ][ 'logon' ] )
            'requestuser: ' . $insert[ 'requestuser' ] . "\n" .
            'sessionuser: ' . $insert[ 'sessionuser' ] . "\n" .
            'remoteip:    ' . $insert[ 'remoteip' ] . "\n" .
-           'when:        ' . date('Y-m-d H:i:s', ga_db_date_secs( $insert[ 'when' ] ) ) . " UTC\n" .
+           'when:        ' . date('Y-m-d H:i:s', (int) ga_db_date_secs( $insert[ 'when' ] ) ) . " UTC\n" .
            '' );
 
    echo (json_encode($results));
@@ -107,13 +107,14 @@ if ( isset( $_REQUEST['projecta'] ) ) {
     unset( $request['projecta'] );
     $request['project'] = "0";
 }
+unset( $request['next_job_environment'] );
 unset( $request['modulea'] );
 unset( $request['module'] );
 
 
 if ( $doc = ga_db_output( ga_db_findOne( 'users', '', [ "name" => $_SESSION[ $window ][ 'logon' ] ] ) ) ) {
 // get all keys in request, look in db and join results
-   $any_results = 0;
+   $any_results = isset( $results['next_job_environment'] );
    foreach ( $request as $k=>$v )
    {
       if ( $k[ 0 ] != '_' )
@@ -128,22 +129,15 @@ if ( $doc = ga_db_output( ga_db_findOne( 'users', '', [ "name" => $_SESSION[ $wi
          if ( is_scalar( $v ) || is_string( $v ) )
          {        
             $any_results = 1;
-            if ( isset( $doc[ $k ] ) &&
-                 $v == 0 &&
-                 is_object( $doc[ $k ] ) )
-            
-            {
-               foreach ( $doc[ $k ] as $k2=>$v2 )
-               {
-                  foreach ( $doc[ $k ][ $k2 ] as $k3=>$v3 )
-                  {
-                     if ( !isset( $keyed[ $k3 ] ) )
-                     {
-                        $results[ $k ][]       = $k3;
-                        $keyed[ $k3 ] = 1;
-                     }
-                  }
-               }
+            if ( in_array( $k, ['project', 'xsedeproject'], true ) &&
+                 ( $v === '0' || $v === 0 ) ) {
+                $names = [];
+                foreach ( $doc[$k] ?? [] as $entry ) {
+                    foreach ( (array) $entry as $name => $metadata ) {
+                        $names[] = (string) $name;
+                    }
+                }
+                $results[$k] = array_values( array_unique( $names ) );
             } else {
                if ( isset( $doc[ $k ] ) ) {
                    $results[ $k ] = $doc[ $k ];
@@ -183,13 +177,14 @@ if ( $doc = ga_db_output( ga_db_findOne( 'users', '', [ "name" => $_SESSION[ $wi
             if ( is_array( $v ) || is_object( $v ) )
             {
                $any_results = 1;
+               $keyed = [];
                foreach ( $v as $k1=>$v1 )
                {
 //                  echo "k1 is " . $k1 . "\n";
 //                  echo "v1 is of type: " . gettype( $v1 ) . "\n";
 //                  print_r( $v1 );
 //                  echo "\n---\n";
-                  foreach ( $doc[ $k ] as $k2=>$v2 )
+                  foreach ( $doc[$k] ?? [] as $k2=>$v2 )
                   {
 //                     echo "doc[ $k ][ $k2 ] is of type " . gettype( $doc[ $k ][ $k2 ] ) . "\n";
                      foreach ( $doc[ $k ][ $k2 ] as $k3=>$v3 )
@@ -197,7 +192,7 @@ if ( $doc = ga_db_output( ga_db_findOne( 'users', '', [ "name" => $_SESSION[ $wi
 //                        echo "k3 $k3\n";
                         if ( !isset( $keyed[ $k3 ] ) )
                         {
-                           $results[ $k ][]       = $k3;
+                           $results[ $k ][] = (string) $k3;
                            $keyed[ $k3 ] = 1;
                         }
                         $results[ "$k:$k1" ][] = $v3[ $k1 ];
@@ -244,7 +239,7 @@ if ( isset( $results[ 'project' ] ) ) {
    if ( !is_array( $results[ 'project' ] ) ) {
        $results[ 'project' ] = array();
    }
-   if ( !in_array( "no_project_specified", $results[ 'project' ] ) )
+   if ( !in_array( "no_project_specified", $results[ 'project' ], true ) )
    {
        $results[ 'project' ][] = "no_project_specified";
    }
@@ -263,7 +258,7 @@ if ( !isset( $_REQUEST[ 'project' ] ) ) {
     unset( $results['project'] );
 }
 
-if ( isset( $results[ 'xsedeproject' ] ) ) {
+if ( isset( $results[ 'xsedeproject' ] ) && is_array( $results['xsedeproject'] ) ) {
    sort( $results['xsedeproject'], SORT_NATURAL );
 }
 

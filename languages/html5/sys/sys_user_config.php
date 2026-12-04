@@ -77,7 +77,7 @@ if ( $_REQUEST[ '_logon' ] != $_SESSION[ $window ][ 'logon' ] )
            'requestuser: ' . $insert[ 'requestuser' ] . "\n" .
            'sessionuser: ' . $insert[ 'sessionuser' ] . "\n" .
            'remoteip:    ' . $insert[ 'remoteip' ] . "\n" .
-           'when:        ' . date('Y-m-d H:i:s', ga_db_date_secs( $insert[ 'when' ] ) ) . " UTC\n" .
+           'when:        ' . date('Y-m-d H:i:s', (int) ga_db_date_secs( $insert[ 'when' ] ) ) . " UTC\n" .
            '' );
    echo (json_encode($results));
    exit();
@@ -95,8 +95,16 @@ ga_db_open( true );
 $results[ 'status' ] = "";
 
 $do_update = 0;
+$scope = $_REQUEST['_settings_scope'] ?? 'legacy';
+$legacy = $scope === 'legacy';
+$edit_settings = $scope !== 'project';
+if ( !$edit_settings ) {
+    $_REQUEST = array_intersect_key( $_REQUEST, array_flip( [
+        '_window', '_logon', '_project', 'newproject', 'newproject-newprojectname', 'newproject-newprojectdesc'
+    ] ) );
+}
 
-if ( "__nextjobenvironment__" == "true" &&
+if ( $edit_settings && "__nextjobenvironment__" == "true" &&
      isset( $_REQUEST[ 'next_job_environment' ] ) &&
      in_array( $_REQUEST[ 'next_job_environment' ], array( 'on', 'true', '1' ), true ) )
 {
@@ -107,7 +115,7 @@ if ( "__nextjobenvironment__" == "true" &&
    );
    $results[ 'next_job_environment' ] = 'on';
    $results[ 'status' ] .= "Verbose diagnostics are armed for the next submitted job in this browser window. ";
-} else {
+} else if ( $edit_settings && ( $legacy || isset( $_REQUEST['next_job_environment'] ) ) ) {
    unset( $_SESSION[ $window ][ 'next_job_environment' ] );
    $results[ 'next_job_environment' ] = '';
    $results[ 'status' ] .= "Verbose diagnostics are not armed for the next submitted job. ";
@@ -122,6 +130,7 @@ if ( $doc =
          )
      )
     ) {
+   $criteria = [ 'name' => $_SESSION[$window]['logon'] ];
    if ( isset( $_REQUEST[ 'newproject' ] ) &&
         $_REQUEST[ 'newproject' ] == "on" )
    {
@@ -134,7 +143,7 @@ if ( $doc =
           if ( isset( $doc[ 'project' ] ) ) {
               foreach ( $doc[ 'project' ] as $v ) {
                   foreach ( $v as $k2 => $v2 ) {
-                      if ( $k2 == $_REQUEST[ 'newproject-newprojectname' ] ) {
+                      if ( (string) $k2 === $_REQUEST[ 'newproject-newprojectname' ] ) {
                           $addok = 0;
                           break;
                       }
@@ -148,24 +157,22 @@ if ( $doc =
           if ( !$addok ) {
               $results[ "error" ] .= "Project name already exists.";
           } else {
-              $update[ '$push' ][ 'project' ] = array( 
+              $criteria['project'] = $doc['project'] ?? [ '$exists' => false ];
+              $update[ '$push' ][ 'project' ] = (object) array(
                   $_REQUEST[ 'newproject-newprojectname' ] => array( 
                       'desc'    => $_REQUEST[ 'newproject-newprojectdesc' ], 
                       'created' => $now 
                   ) 
                   );
               $results[ 'status' ] .= "Adding project " . $_REQUEST[ 'newproject-newprojectname' ] . ". ";
-              $results[ '_project' ] = $_REQUEST[ 'newproject-newprojectname' ];
-              $results[ 'status' ] .= "Current project is now " . $results[ '_project' ] . ". ";
-              $_SESSION[ $window ][ 'project' ] = $results[ '_project' ];
+              $created_project = $_REQUEST['newproject-newprojectname'];
               $do_update = 1;
           }
       }
    } else {
-      if ( ( isset( $_REQUEST[ 'project' ] ) &&
+      if ( isset( $_REQUEST[ 'project' ] ) &&
             ( !isset( $_REQUEST[ '_project' ] ) ||
-               $_REQUEST[ '_project' ] != $_REQUEST[ 'project' ] ) ) ||
-           ( !isset( $_REQUEST[ 'project' ] ) && isset( $_REQUEST[ '_project' ] ) ) )
+               $_REQUEST[ '_project' ] !== $_REQUEST[ 'project' ] ) )
       {
          $results[ '_project' ] = $_REQUEST[ 'project' ];
          $results[ 'status' ] .= "Current project is now " . $results[ '_project' ] . ". ";
@@ -185,7 +192,7 @@ if ( $doc =
           if ( isset( $doc[ 'xsedeproject' ] ) ) {
               foreach ( $doc[ 'xsedeproject' ] as $v ) {
                   foreach ( $v as $k2 => $v2 ) {
-                      if ( $k2 == $_REQUEST[ 'newxsedeproject-newxsedeprojectid' ] ) {
+                      if ( (string) $k2 === $_REQUEST[ 'newxsedeproject-newxsedeprojectid' ] ) {
                           $addok = 0;
                           break;
                       }
@@ -199,7 +206,7 @@ if ( $doc =
           if ( !$addok ) {
               $results[ "error" ] .= "ACCESS project id already exists.";
           } else {
-              $update[ '$push' ][ 'xsedeproject' ] = array( 
+              $update[ '$push' ][ 'xsedeproject' ] = (object) array(
                   $_REQUEST[ 'newxsedeproject-newxsedeprojectid' ] => array( 
                       'created' => $now 
                   ) 
@@ -211,7 +218,7 @@ if ( $doc =
       }
    }
 
-   if ( isset( $_REQUEST[ 'visible' ] ) &&
+   if ( $edit_settings && isset( $_REQUEST[ 'visible' ] ) &&
         $_REQUEST[ 'visible' ] == 'on' &&
         ( !isset( $doc[ 'visible' ] ) ||
           $doc[ 'visible' ] != 'on' ) )
@@ -221,7 +228,8 @@ if ( $doc =
        $do_update = 1;
    }
 
-   if ( ( !isset( $_REQUEST[ 'visible' ] ) ||
+   if ( $edit_settings && ( $legacy || isset( $_REQUEST['visible'] ) ) &&
+        ( !isset( $_REQUEST[ 'visible' ] ) ||
           $_REQUEST[ 'visible' ] != 'on' ) &&
         isset( $doc[ 'visible' ] ) &&
         $doc[ 'visible' ] == 'on' )
@@ -316,7 +324,7 @@ if ( $doc =
 
          mymail( $doc[ 'email' ] , 'password change notice __application__', "Your password has been changed\n" .
                  'remoteip:    ' . $update[ '$set' ][ 'passwordchangeip' ] . "\n" .
-                 'when:        ' . date('Y-m-d H:i:s', ga_db_date_secs( $update[ '$set' ][ 'passwordchangewhen' ] ) ) . " UTC\n" .
+                 'when:        ' . date('Y-m-d H:i:s', (int) ga_db_date_secs( $update[ '$set' ][ 'passwordchangewhen' ] ) ) . " UTC\n" .
                  "\n" . 'If you do not recognize this change please forward this email with a comment to ' . $appconfig->mail->admin . "\n" .
                  '' );
 
@@ -360,7 +368,7 @@ if ( $doc =
          mymail( $doc[ 'email' ] , 'email change notice __application__', "Your email address has been changed\n" .
                  'new email:   ' . $email1 . "\n" .
                  'remoteip:    ' . $update[ '$set' ][ 'emailchangeip' ] . "\n" .
-                 'when:        ' . date('Y-m-d H:i:s', ga_db_date_secs( $update[ '$set' ][ 'emailchangewhen' ] ) ) . " UTC\n" .
+                 'when:        ' . date('Y-m-d H:i:s', (int) ga_db_date_secs( $update[ '$set' ][ 'emailchangewhen' ] ) ) . " UTC\n" .
                  "\n" . 'If you do not recognize this change please forward this email with a comment to ' . $appconfig->mail->admin . "\n" .
                  '' );
 
@@ -371,58 +379,28 @@ if ( $doc =
       }
    }
 
-   // group membership, check appconfig for groups, then compare with user info and request to add, change or delete groups
-   
-   if ( isset( $appconfig->groups ) ) {
-       // make array of valid user groups and those requested
-       $user_groups           = [];
-       $user_groups_requested = [];
-       $set_groups            = [];
-
-       __~debug:group{error_log( "groups from appconfig:\n" . json_encode( $appconfig->groups, JSON_PRETTY_PRINT ) . "\n", 3, "/tmp/mylog" );}
-       foreach ( $appconfig->groups as $k => $v ) {
-           __~debug:group{error_log( "group loop k $k:\n" . json_encode( $v, JSON_PRETTY_PRINT ) . "\n", 3, "/tmp/mylog" );}
-           if ( isset( $v->userconfig ) && $v->userconfig ) {
-               __~debug:group{error_log( "group loop k $k has userconfig\n", 3, "/tmp/mylog" );}
-               $user_groups[ $k ] = "_setgroup_groups_$k";
-               if ( isset( $_REQUEST[ $user_groups[ $k ] ] ) ) {
-                   $user_groups_requested[ $k ] = 1;
-                   $set_groups[]                = $k;
-               }
+   if ( $edit_settings && isset( $appconfig->groups ) ) {
+       $original = (array) ( $doc['groups'] ?? [] );
+       $groups = $original;
+       foreach ( $appconfig->groups as $group => $policy ) {
+           $key = "_setgroup_groups_$group";
+           if ( empty( $policy->userconfig ) || ( !$legacy && !isset( $_REQUEST[$key] ) ) ) {
+               continue;
+           }
+           $value = $_REQUEST[$key] ?? 'off';
+           if ( $value === 'on' && !in_array( $group, $groups, true ) ) {
+               $groups[] = $group;
+           } else if ( $value === 'off' ) {
+               $groups = array_values( array_diff( $groups, [$group] ) );
            }
        }
-       sort( $set_groups );
-
-       // check doc for groups
-       $user_current_groups = [];
-
-       $org_groups = [];
-
-       if ( isset( $doc[ 'groups' ] ) ) {
-           __~debug:group{error_log( "user groups found:\n" . json_encode( $doc[ 'groups' ], JSON_PRETTY_PRINT ) . "\n", 3, "/tmp/mylog" );}
-           // loop thru and push to $set_groups
-           foreach ( $doc[ 'groups' ] as $k => $v ) {
-               $org_groups[] = $v;
-               __~debug:group{error_log( "user groups found k $k v:\n" . json_encode( $v, JSON_PRETTY_PRINT ) . "\n", 3, "/tmp/mylog" );}
-           }
-       }
-
-       sort( $org_groups );
-
-       __~debug:group{error_log( "usergroups from appconfig:\n" . json_encode( $user_groups, JSON_PRETTY_PRINT ) . "\n", 3, "/tmp/mylog" );}
-       __~debug:group{error_log( "requested groups from user config:\n" . json_encode( $user_groups_requested, JSON_PRETTY_PRINT ) . "\n", 3, "/tmp/mylog" );}
-       __~debug:group{error_log( "user current groups:\n" . json_encode( $user_current_groups, JSON_PRETTY_PRINT ) . "\n", 3, "/tmp/mylog" );}
-       __~debug:group{error_log( "org_groups:\n" . json_encode( $org_groups, JSON_PRETTY_PRINT ) . "\n", 3, "/tmp/mylog" );}
-       __~debug:group{error_log( "set_groups:\n" . json_encode( $set_groups, JSON_PRETTY_PRINT ) . "\n", 3, "/tmp/mylog" );}
-
-       if ( $set_groups != $org_groups ) {
-           __~debug:group{error_log( "updating groups\n", 3, "/tmp/mylog" );}
-           $update[ '$set' ][ 'groups' ] = $set_groups;
-           $results[ 'status' ] .= "Updating group membership. ";
-           $results[ '_usergroups' ] = $set_groups;
+       if ( $groups !== $original ) {
+           // Match the original list so a concurrent membership edit survives.
+           $criteria['groups'] = $doc['groups'] ?? [ '$exists' => false ];
+           $update['$set']['groups'] = $groups;
+           $results['_usergroups'] = $groups;
+           $results['status'] .= "Updating group membership. ";
            $do_update = 1;
-       } else {
-           __~debug:group{error_log( "not updating groups\n", 3, "/tmp/mylog" );}
        }
    }
    if ( isset( $_REQUEST[ "updatecolors" ] ) ) {
@@ -481,21 +459,25 @@ if ( $doc =
 
    if ( $do_update )
    {
-       if ( !ga_db_status( 
-                 ga_db_update(
-                     'users',
-                     '',
-                     [ "name" => $_SESSION[ $window ][ 'logon' ] ],
-                     $update
-                     )
-            )
-           ) {
+       $write = ga_db_update( 'users', '', $criteria, $update );
+       if ( !ga_db_status( $write ) ) {
          $results[ 'error' ]  .= "Error updating the database. " . $ga_db_errors;
          $results[ 'status' ] .= "Unable to update user record. ";
          echo (json_encode($results));
          exit();
       }
-      $results[ 'status' ] .= "Update ok.";
+      $result = ga_db_output( $write );
+      if ( is_object( $result ) && method_exists( $result, 'getMatchedCount' ) && !$result->getMatchedCount() ) {
+          unset( $results['_usergroups'] );
+          $results['error'] = "Account changed while saving. Reopen Settings and retry.";
+      } else {
+          if ( isset( $created_project ) ) {
+              $_SESSION[$window]['project'] = $created_project;
+              $results['_project'] = $created_project;
+              $results['status'] .= "Current project is now $created_project. ";
+          }
+          $results['status'] .= "Update ok.";
+      }
 
    } else {
       if ( strlen( $results[ 'status' ] ) == 0 )

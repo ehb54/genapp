@@ -45,6 +45,7 @@ my @tests = qw(
     t/unit_tests/html5_mixed_file_selection.t
     t/html5_password_reset.t
     t/unit_tests/html5_language_overrides.t
+    t/php_web_workflows.t
     t/php_generated_compatibility.t
     t/php_vendor_compatibility.t
 );

@@ -126,20 +126,15 @@ foreach ($cursor_jobs as $obj_jobs) {
 
   $this_user = $obj_jobs['user'];   
 
-  $this_when_start = $obj_jobs[ 'when' ][0];
-
-  $obj_jobs['when'] = (array) $obj_jobs['when'];
-  $this_when_current = end( $obj_jobs[ 'when' ] );
-       
-  $user_start = ga_db_date_secs( $this_when_start );
-  $user_current = ga_db_date_secs( $this_when_current );
-
-  if ( array_key_exists( 'status', $obj_jobs ) ) {
-      $obj_jobs['status'] = (array) $obj_jobs['status'];
-      $this_status = end( $obj_jobs[ 'status' ] );
-  } else {
-      $this_status = 'unknown';
+  $times = (array) ( $obj_jobs['when'] ?? [] );
+  if ( !$times ) {
+      continue;
   }
+  $user_start = ga_db_date_secs( reset( $times ) );
+  $user_current = ga_db_date_secs( end( $times ) );
+  $history = (array) ( $obj_jobs['status'] ?? [] );
+  $last_status = end( $history );
+  $this_status = is_string( $last_status ) && $last_status !== '' ? $last_status : 'unknown';
 
   // A missing running record is a stale job, not an active one. Classify it
   // before choosing its duration and applying the requested date window.
@@ -152,7 +147,7 @@ foreach ($cursor_jobs as $obj_jobs) {
       $user_current = time();
   }
 
-  if (date(DATE_ISO8601, $user_start) >= $start_date->format(DATE_ISO8601) && date(DATE_ISO8601, $user_current) < $end_date->format(DATE_ISO8601)){
+  if ($user_start >= $start_date->getTimestamp() && $user_current < $end_date->getTimestamp()){
         
       // Status
       

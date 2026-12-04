@@ -149,9 +149,14 @@
             "type"    : "integer"
         },
 	{
-            "id"      : "_setgroup_groups_beta",
+            "id"      : "_settings_scope",
             "type"    : "text",
-            "pattern" : "^on$"
+            "pattern" : "^(settings|project)$"
+        },
+        {
+            "id"      : "_setgroup_groups",
+            "type"    : "text",
+            "pattern" : "^(on|off)$"
         },
         {  
             "id"      : "_getlastmsg",

@@ -116,7 +116,11 @@ function ga_file_manager_copy_tree( $source, $target )
     if ( !is_dir( $source ) || !mkdir( $target, 0775, true ) ) {
         return false;
     }
-    foreach ( array_diff( scandir( $source ), array( '.', '..' ) ) as $name ) {
+    $entries = @scandir( $source );
+    if ( $entries === false ) {
+        return false;
+    }
+    foreach ( array_diff( $entries, array( '.', '..' ) ) as $name ) {
         if ( !ga_file_manager_copy_tree( $source . DIRECTORY_SEPARATOR . $name, $target . DIRECTORY_SEPARATOR . $name ) ) {
             return false;
         }
@@ -135,7 +139,11 @@ function ga_file_manager_remove_tree( $path )
     if ( !is_dir( $path ) ) {
         return false;
     }
-    foreach ( array_diff( scandir( $path ), array( '.', '..' ) ) as $name ) {
+    $entries = @scandir( $path );
+    if ( $entries === false ) {
+        return false;
+    }
+    foreach ( array_diff( $entries, array( '.', '..' ) ) as $name ) {
         if ( !ga_file_manager_remove_tree( $path . DIRECTORY_SEPARATOR . $name ) ) {
             return false;
         }
@@ -225,7 +233,16 @@ function getDirectoryTree( $outerDir, $depth ) {
     global $pattern;
     global $no_pattern;
 
-    $dirs = array_diff( scandir( $outerDir ), Array( ".", ".." ) );
+    $entries = @scandir( $outerDir );
+    if ( $entries === false ) {
+        if ( file_exists( $outerDir ) ) {
+            ob_end_clean();
+            echo json_encode( ['error' => 'Could not read File Manager directory'] );
+            exit();
+        }
+        return;
+    }
+    $dirs = array_diff( $entries, ['.', '..'] );
 
     foreach( $dirs as $d ) 
     {
@@ -312,11 +329,20 @@ function getDirectory( $outerDir64 ) {
         return;
     }
     $outerDir = strlen( $relative ) ? "./$relative" : ".";
-    if ( $outerDir64 == '#' ) {
-        $outerDir64 = '#';
+    if ( ga_file_manager_resolve_path( getcwd(), $relative, true ) === false ) {
+        return;
     }
 
-    $dirs = array_diff( scandir( $outerDir ), Array( ".", ".." ) );
+    $entries = @scandir( $outerDir );
+    if ( $entries === false ) {
+        if ( file_exists( $outerDir ) ) {
+            ob_end_clean();
+            echo json_encode( ['error' => 'Could not read File Manager directory'] );
+            exit();
+        }
+        return;
+    }
+    $dirs = array_diff( $entries, ['.', '..'] );
 
     foreach( $dirs as $d ) 
     {
@@ -412,9 +438,16 @@ if ( !chdir( $dir ) )
 }
 
 $users_root = realpath( $dir );
-$user_root = realpath( $dir . ( isset( $_SESSION[ $window ][ 'logon' ] ) ? $_SESSION[ $window ][ 'logon' ] : '' ) );
+$user_path = $dir . $_SESSION[$window]['logon'];
+if ( !file_exists( $user_path ) && !is_link( $user_path ) && is_readable( $dir ) &&
+     !isset( $_REQUEST['_delete'] ) ) {
+    ob_end_clean();
+    echo '[]';
+    exit();
+}
+$user_root = realpath( $user_path );
 if ( $users_root === false || $user_root === false || !is_dir( $user_root ) ||
-     !ga_file_manager_path_is_within( $user_root, $users_root ) || is_link( $user_root ) || !chdir( $user_root ) )
+     !ga_file_manager_path_is_within( $user_root, $users_root ) || is_link( $user_path ) || !chdir( $user_root ) )
 {
   ob_end_clean();
   echo '{"error":"Could not access File Manager user directory"}';
