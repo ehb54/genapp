@@ -2390,7 +2390,7 @@ assert.strictEqual(
     { label: "Complete", selection: "*", grids }
   ] };
   const savedNgl = context.window.NGL;
-  context.window.NGL = { Shape: class {
+  context.window.NGL = { Euler: class {}, Quaternion: class {setFromEuler() {return this;}}, Shape: class {
     constructor() { this.lines = []; }
     addCylinder(a,b) { this.lines.push([a,b]); }
   } };
@@ -2398,7 +2398,7 @@ assert.strictEqual(
     const controls = createNode("div");
     controls.prepend = group => controls.children.unshift(group);
     const output = { querySelector: s => s === ".ui2-ngl-buttons" ? controls : null };
-    const stage = { addComponentFromObject(shape) {return {shape,addRepresentation() {}};},
+    const stage = { viewerControls: {rotate() {}}, addComponentFromObject(shape) {return {shape,addRepresentation() {}};},
                     removeComponent(c) { c.removed = true; } };
     const component = { stage, setSelection(s) {this.selection = s;} };
     hooks.renderNglSpatialViews(output, component, input);

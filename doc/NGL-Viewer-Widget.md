@@ -120,7 +120,8 @@ axis-aligned wireframe grids in the structure coordinate frame (angstroms):
 
 UI2 presents one mutually exclusive choice group. The first entry is the
 initial view on a fresh attachment. Switching changes the component selection,
-replaces the wireframe, and fits the camera to its bounds. A selection of
+replaces the wireframe, and fits the camera to the grid and visible molecules.
+The viewer opens at an oblique angle and preserves rotation between choices. A selection of
 `NONE` retains the empty region's outline. Omitting `divisions` gives one
 cell per axis. Each grid supports up to 100,000 straight lines. The optional
 `accent` distinguishes a region within a larger grid.

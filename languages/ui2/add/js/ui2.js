@@ -3931,7 +3931,7 @@
     }
     resizeNglStage(stage);
     if (output._ui2NglNeedsVisibleAutoView && output._ui2NglComponent?.autoView) {
-      (output._ui2NglOutline || output._ui2NglComponent).autoView();
+      fitNglView(output);
       output._ui2NglNeedsVisibleAutoView = false;
     }
     return true;
@@ -11514,6 +11514,20 @@
     buttons.hidden = !buttons.childElementCount;
   }
 
+  function fitNglView(output, duration) {
+    const component = output._ui2NglComponent;
+    const outline = output._ui2NglOutline;
+    if (!outline) return component?.autoView?.(duration);
+    const bounds = outline.getBox();
+    if (component.structureView.atomCount) bounds.union(component.getBox());
+    // The grid must fit after rotating, including molecules crossing a face.
+    const size = bounds.getSize();
+    const margin = (size.length() - Math.max(size.x, size.y, size.z)) / 2;
+    bounds.expandByScalar(margin);
+    const stage = component.stage;
+    stage.animationControls.zoomMove(bounds.getCenter(), stage.getZoomForBox(bounds), duration || 0);
+  }
+
   // Draw each grid line once, from one outer face to the opposite face.
   // The shape bounding box is also the camera target, including empty grids.
   function addNglGrid(shape, grid, label) {
@@ -11559,6 +11573,10 @@
     const status = el("span", "ui2-muted");
     status.setAttribute("role", "status");
     const controls = [];
+    // Start off-axis so neighboring cells are visible in depth. Switching
+    // choices afterwards preserves the user's rotation.
+    component.stage.viewerControls.rotate(new window.NGL.Quaternion().setFromEuler(
+      new window.NGL.Euler(0.32, -0.48, 0)));
     function select(view) {
       const stage = component.stage;
       const shape = new window.NGL.Shape(view.label);
@@ -11859,7 +11877,7 @@
 
     const reset = el("button", "ui2-button ui2-button-quiet", "Reset view");
     reset.type = "button";
-    reset.addEventListener("click", () => (output._ui2NglOutline || component).autoView?.(250));
+    reset.addEventListener("click", () => fitNglView(output, 250));
     grid.appendChild(reset);
     const spin = el("button", "ui2-button ui2-button-quiet", "Spin");
     spin.type = "button";
