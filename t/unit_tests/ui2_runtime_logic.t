@@ -2381,6 +2381,47 @@ assert.strictEqual(
   "UI2 displays a module-declared bounded-preview coverage percentage"
 );
 
+// Two views of a neutral cuboid, including reattachment from final JSON.
+{
+  const grids = [{ lower: [0,0,0], upper: [3,3,3], divisions: [3,3,3] },
+                 { lower: [1,1,1], upper: [2,2,2], accent: true }];
+  const payload = { spatialViews: [
+    { label: "Interior", selection: "NONE", grids: [grids[1]] },
+    { label: "Complete", selection: "*", grids }
+  ] };
+  const savedNgl = context.window.NGL;
+  context.window.NGL = { Shape: class {
+    constructor() { this.lines = []; }
+    addCylinder(a,b) { this.lines.push([a,b]); }
+  } };
+  for (const input of [payload, JSON.parse(JSON.stringify(payload))]) {
+    const controls = createNode("div");
+    controls.prepend = group => controls.children.unshift(group);
+    const output = { querySelector: s => s === ".ui2-ngl-buttons" ? controls : null };
+    const stage = { addComponentFromObject(shape) {return {shape,addRepresentation() {}};},
+                    removeComponent(c) { c.removed = true; } };
+    const component = { stage, setSelection(s) {this.selection = s;} };
+    hooks.renderNglSpatialViews(output, component, input);
+    assert.strictEqual(controls.children.length, 0);
+    output._ui2NglViewerConfig = {capabilities:{spatial_views:true}};
+    hooks.renderNglSpatialViews(output, component, input);
+    assert.strictEqual(controls.children.length, 1);
+    const [interior, complete] = controls.children[0].children;
+    assert.strictEqual(component.selection, "NONE");
+    const first = output._ui2NglOutline;
+    assert.strictEqual(first.shape.lines.length, 12);
+    complete.dispatchEvent({type:"click"});
+    assert.strictEqual(component.selection, "*");
+    assert.strictEqual(first.removed, true);
+    assert.strictEqual(interior.getAttribute("aria-pressed"), "false");
+    assert.strictEqual(complete.getAttribute("aria-pressed"), "true");
+    const lines = output._ui2NglOutline.shape.lines;
+    assert.strictEqual(lines.length, 48 + 12);
+    assert(lines.some(pair => JSON.stringify(pair) === "[[1,1,0],[1,1,3]]"));
+  }
+  context.window.NGL = savedNgl;
+}
+
 const nglVisibilityCalls = [];
 const nglVisibilityPlot = {
   hidden: false,

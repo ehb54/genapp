@@ -101,6 +101,37 @@ does not infer scientific meaning from a frame id. This label describes a
 bounded live preview only; a completed file-backed trajectory reports its own
 canonical frame count separately.
 
+## Named spatial views
+
+An NGL field can opt into `viewer.capabilities.spatial_views`. The producer
+supplies `spatialViews` in the normal live and completed structure payload.
+Each choice has a distinct label, an NGL atom selection and one or more
+axis-aligned wireframe grids in the structure coordinate frame (angstroms):
+
+```json
+"spatialViews": [
+  {"label":"Interior","selection":"@0,1","grids":[
+    {"lower":[1,1,1],"upper":[2,2,2],"accent":true}]},
+  {"label":"Complete","selection":"*","grids":[
+    {"lower":[0,0,0],"upper":[3,3,3],"divisions":[3,3,3]},
+    {"lower":[1,1,1],"upper":[2,2,2],"accent":true}]}
+]
+```
+
+UI2 presents one mutually exclusive choice group. The first entry is the
+initial view on a fresh attachment. Switching changes the component selection,
+replaces the wireframe, and fits the camera to its bounds. A selection of
+`NONE` retains the empty region's outline. Omitting `divisions` gives one
+cell per axis. Each grid supports up to 100,000 straight lines. The optional
+`accent` distinguishes a region within a larger grid.
+
+The selection inspector focuses atom groups and highlights boundary atoms.
+Independent layer toggles cannot switch atom selection, box geometry and
+camera fit together. A neutral reproduction is a structure with one atom
+inside an interior cuboid and another outside, plus a subdivided outer cuboid.
+CPM uses these named views; other molecular outputs retain their existing
+controls. Removing the opt-in restores ordinary molecular display.
+
 ## Multiple molecular structures
 
 An opted-in payload may provide `components`.  Each item is an independently

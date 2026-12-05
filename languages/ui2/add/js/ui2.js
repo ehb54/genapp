@@ -3931,7 +3931,7 @@
     }
     resizeNglStage(stage);
     if (output._ui2NglNeedsVisibleAutoView && output._ui2NglComponent?.autoView) {
-      output._ui2NglComponent.autoView();
+      (output._ui2NglOutline || output._ui2NglComponent).autoView();
       output._ui2NglNeedsVisibleAutoView = false;
     }
     return true;
@@ -10698,6 +10698,8 @@
     output._ui2NglComponent = null;
     output._ui2NglComponents = null;
     output._ui2NglPlacement = null;
+    output._ui2NglOutline = null;
+    output._ui2NglSpatialView = null;
     output._ui2NglPlacementGuides = null;
     output._ui2NglPlacementGuideComponent = null;
     output._ui2NglPlacementGuideReadout = null;
@@ -11206,6 +11208,8 @@
     // Completion can arrive before the initial topology has finished loading.
     // Keep the already-received coordinate history in that race so the newly
     // loaded component can apply it and expose its frame controls.
+    const currentView = output._ui2NglTopologyLoadName === topologyLoadName
+      ? output._ui2NglSpatialView : null;
     clearNglOutput(output, { preserveFrames: preserveLiveFrames });
     // A completion snapshot carries the last live density cube, while the
     // authoritative completed JSON intentionally contains only the saved
@@ -11258,6 +11262,7 @@
           schedule_ngl_coordinate_frame(output);
           renderNglViewerControls(output, component, specs, layered);
           renderNglSelectionInspector(output, component, structurePayload);
+          renderNglSpatialViews(output, component, structurePayload, currentView);
           const embeddedTrajectory = attachNglEmbeddedTrajectory(
             output, component, structurePayload, renderRevision);
           const fileTrajectoryPayload = nglIsPsfPdbPair(structurePayload)
@@ -11507,6 +11512,85 @@
       renderNglLayerEditor(output, component, specs);
     }
     buttons.hidden = !buttons.childElementCount;
+  }
+
+  // Draw each grid line once, from one outer face to the opposite face.
+  // The shape bounding box is also the camera target, including empty grids.
+  function addNglGrid(shape, grid, label) {
+    const { lower, upper, divisions = [1, 1, 1] } = grid;
+    const triple = (value, test) => Array.isArray(value) && value.length === 3 && value.every(test);
+    if (!triple(lower, Number.isFinite) || !triple(upper, Number.isFinite)
+        || !upper.every((v, i) => v > lower[i])
+        || !triple(divisions, n => Number.isSafeInteger(n) && n >= 1)) {
+      throw new Error("Invalid spatial view bounds or subdivisions");
+    }
+    const size = upper.map((v, i) => v - lower[i]);
+    const pitch = Math.min(...size.map((v, i) => v / divisions[i]));
+    const radius = pitch * (grid.accent ? 0.009 : 0.004);
+    const color = grid.accent ? [1, 0.72, 0.20] : [0.40, 0.70, 0.85];
+    const lines = divisions.map((_, axis) =>
+      (divisions[(axis + 1) % 3] + 1) * (divisions[(axis + 2) % 3] + 1));
+    if (lines.reduce((sum, n) => sum + n, 0) > 100000) {
+      throw new Error("This view exceeds the 100,000-line wireframe display limit");
+    }
+    for (let axis = 0; axis < 3; axis++) {
+      const a = (axis + 1) % 3;
+      const b = (axis + 2) % 3;
+      for (let i = 0; i <= divisions[a]; i++) {
+        for (let j = 0; j <= divisions[b]; j++) {
+          const start = lower.slice();
+          start[a] += size[a] * i / divisions[a];
+          start[b] += size[b] * j / divisions[b];
+          const end = start.slice();
+          end[axis] = upper[axis];
+          shape.addCylinder(start, end, color, radius, label);
+        }
+      }
+    }
+  }
+
+  function renderNglSpatialViews(output, component, payload, previousLabel) {
+    const views = payload.spatialViews;
+    if (!nglViewerConfig(output).capabilities.spatial_views || !Array.isArray(views) || !views.length) return;
+    const buttons = output.querySelector(".ui2-ngl-buttons");
+    const group = el("div", "ui2-ngl-spatial-views");
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", "Spatial view");
+    const status = el("span", "ui2-muted");
+    status.setAttribute("role", "status");
+    const controls = [];
+    function select(view) {
+      const stage = component.stage;
+      const shape = new window.NGL.Shape(view.label);
+      try {
+        for (const grid of view.grids) addNglGrid(shape, grid, view.label);
+      } catch (error) {
+        shape.dispose();
+        status.textContent = error.message;
+        return;
+      }
+      const outline = stage.addComponentFromObject(shape);
+      outline.addRepresentation("buffer");
+      component.setSelection(view.selection);
+      if (output._ui2NglOutline) stage.removeComponent(output._ui2NglOutline);
+      output._ui2NglOutline = outline;
+      output._ui2NglSpatialView = view.label;
+      output._ui2NglNeedsVisibleAutoView = true;
+      resizeNglOutputWhenVisible(output);
+      status.textContent = "";
+      controls.forEach((button, i) => button.setAttribute("aria-pressed", String(views[i] === view)));
+    }
+    views.forEach(view => {
+      const button = el("button", "ui2-button ui2-button-quiet ui2-ngl-button", view.label);
+      button.type = "button";
+      button.addEventListener("click", () => select(view));
+      controls.push(button);
+      group.appendChild(button);
+    });
+    group.appendChild(status);
+    buttons.prepend(group);
+    buttons.hidden = false;
+    select(views.find(view => view.label === previousLabel) || views[0]);
   }
 
   function renderNglSelectionInspector(output, component, structurePayload) {
@@ -11775,7 +11859,7 @@
 
     const reset = el("button", "ui2-button ui2-button-quiet", "Reset view");
     reset.type = "button";
-    reset.addEventListener("click", () => component.autoView?.(250));
+    reset.addEventListener("click", () => (output._ui2NglOutline || component).autoView?.(250));
     grid.appendChild(reset);
     const spin = el("button", "ui2-button ui2-button-quiet", "Spin");
     spin.type = "button";
@@ -14716,6 +14800,8 @@
       normalizeNglLoadName,
       observeNglOutput,
       resizeNglOutputWhenVisible,
+      addNglGrid,
+      renderNglSpatialViews,
       nglRepresentationSpecs,
       nglRepresentationKey,
       nglRepresentationStoreKey,
