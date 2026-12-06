@@ -6779,7 +6779,7 @@
   }
 
   function fieldLabelForControl(control) {
-    const row = control.closest(".ui2-field");
+    const row = control.closest(".ui2-repeat-list-row") || control.closest(".ui2-field");
     const label = row?.querySelector(".ui2-field-label");
     return label?.textContent?.trim() || control.dataset.fieldId || "Field";
   }

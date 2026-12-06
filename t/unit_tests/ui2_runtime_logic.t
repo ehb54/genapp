@@ -1274,6 +1274,26 @@ assert.match(
   /pdbfile.*Please select a file/,
   "UI2 shared validation reports the missing required file field"
 );
+{
+  const fields = [
+    { id: "count", type: "integer", role: "input", hidden: "true", repeater: "true", default: 3 },
+    { id: "attachment", type: "lrfile", role: "input", repeat: "count", required: "true", label: "Attachment" }
+  ];
+  const form = createNode("form");
+  form.appendChild(hooks.renderSection("Inputs", fields, "input"));
+  const inputs = form.querySelectorAll(".ui2-file-picker input");
+  assert.strictEqual(inputs.length, 3);
+  inputs.forEach((input, index) => { input.value = "sample-" + index + ".txt"; });
+  for (const [index, input] of inputs.entries()) {
+    const selected = input.value;
+    input.value = "";
+    const warning = hooks.validateModuleForm(form);
+    assert.strictEqual(warning.control, input);
+    assert.strictEqual(warning.message, "Attachment [" + (index + 1) + "]: Please select a file.");
+    input.value = selected;
+  }
+  assert.strictEqual(hooks.validateModuleForm(form), null, "a complete repeated file list passes validation");
+}
 hooks.state.testScenarios = {
   available: true,
   loading: false,
