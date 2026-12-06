@@ -23,9 +23,9 @@ function phpmailer_mail( $to, $subject, $body, $attach = NULL, $attachdata = NUL
         return false;
     }
 
-    require '__docroot:html5__/__application__/vendor/phpmailer/phpmailer/src/Exception.php';
-    require '__docroot:html5__/__application__/vendor/phpmailer/phpmailer/src/PHPMailer.php';
-    require '__docroot:html5__/__application__/vendor/phpmailer/phpmailer/src/SMTP.php';
+    require_once '__docroot:html5__/__application__/vendor/phpmailer/phpmailer/src/Exception.php';
+    require_once '__docroot:html5__/__application__/vendor/phpmailer/phpmailer/src/PHPMailer.php';
+    require_once '__docroot:html5__/__application__/vendor/phpmailer/phpmailer/src/SMTP.php';
 
 
     $mail = new PHPMailer(true);
