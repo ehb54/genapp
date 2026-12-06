@@ -914,7 +914,7 @@ function logstoprunning( $error_json_exit = false, $uuid = false ) {
     return true;
 }
 
-function jobcancel( $jobs, $error_json_exit = false, $is_admin = false, $no_cancel_notice_msg = false ) {
+function jobcancel( $jobs, $error_json_exit = false, $is_admin = false, $no_cancel_notice_msg = false, $owner = null ) {
     __~debug:cancel{error_log( "jobcancel() called with jobs of " . print_r( $jobs, true ), 3, "/tmp/mylog" );}
 
     $GLOBALS[ 'lasterror' ] = "";
@@ -936,42 +936,62 @@ function jobcancel( $jobs, $error_json_exit = false, $is_admin = false, $no_canc
         return false;
     }
 
+    // Legacy managers set logon to the session user or the verified admin's selected user.
+    $owner = $owner ?? ( $GLOBALS[ 'logon' ] ?? null );
+    if ( !is_string( $owner ) || $owner === '' || !is_array( $jobs ) ||
+         !$jobs || count( array_filter( $jobs, 'is_string' ) ) !== count( $jobs ) ) {
+        $GLOBALS[ 'lasterror' ] = "No valid owner or job selection for cancellation.";
+        return false;
+    }
+
+    // Validate the entire selection before any updates, including the non-running fallback.
+    $selection = [ '_id' => [ '$in' => array_values( $jobs ) ] ];
+    $result = ga_db_find( 'jobs', '', $selection + [ 'user' => $owner ], [ 'directory' => 1 ], [], $error_json_exit );
+    if ( !ga_db_status( $result ) ) {
+        $GLOBALS[ 'lasterror' ] = "Could not read the selected jobs.";
+        return false;
+    }
+    $directories = [];
+    foreach ( ga_db_output( $result ) as $job ) {
+        $directories[ $job['_id'] ] = $job['directory'] ?? null;
+    }
+    if ( array_diff( $jobs, array_keys( $directories ) ) ) {
+        $GLOBALS[ 'lasterror' ] = "Job selection unavailable for this user.";
+        return false;
+    }
+
+    $result = ga_db_find( 'running', '', $selection, [], [], $error_json_exit );
+    if ( !ga_db_status( $result ) ) {
+        $GLOBALS[ 'lasterror' ] = "Could not read the running jobs.";
+        return false;
+    }
+    $runs = ga_db_output( $result );
+
     $context = new ZMQContext();
     $zmq_socket = $context->getSocket(ZMQ::SOCKET_PUSH, '__application__ udp pusher');
     $zmq_socket->connect("tcp://" . $appjsona['messaging']['zmqhostip'] . ":" . $appjsona['messaging']['zmqport'] );
 
-    ## $udp_socket = socket_create(AF_INET, SOCK_DGRAM, SOL_UDP);
-
-    $runs =
-        ga_db_output( 
-            ga_db_find( 
-                'running',
-                '',
-                [ "_id" => [ '$in' => $jobs ] ],
-                [],
-                $error_json_exit
-            )
-        );
-
     $fjobs = array_flip( $jobs );
-    $projectdirs  = array();
+    $projectlocks = array();
     $tokillparent = array();
     $tokill       = array();
     $kjobs        = array();
 
     foreach ( $runs as $v ) {
        $uuid = $v['_id'];
-       $job = 
-           ga_db_output( 
-               ga_db_findOne(
-                   'jobs',
-                   '',
-                   [ "_id" => $uuid ],
-                   [],
-                   [], 
-                   $error_json_exit 
-               )
-           );
+       $directory = $directories[ $uuid ];
+       if ( is_string( $directory ) && $directory !== '' ) {
+           // A worker can release its lock and another job can acquire the same directory.
+           $result = ga_db_findOne( 'joblock', '', [ 'name' => $directory ], [ 'user' => 1 ], [], $error_json_exit );
+           if ( !ga_db_status( $result ) ) {
+               $GLOBALS[ 'lasterror' ] = "Could not read the project lock for cancellation.";
+               return false;
+           }
+           $lock = ga_db_output( $result );
+           if ( isset( $lock['_id'] ) && ( !isset( $lock['user'] ) || $lock['user'] === $owner ) ) {
+               $projectlocks[ $directory ] = $lock['_id'];
+           }
+       }
        $pids = $v['pid'];
        if ( isset( $v['xsedeproject'] ) ) {
            $xsedeproject = $v['xsedeproject'];
@@ -1057,9 +1077,6 @@ function jobcancel( $jobs, $error_json_exit = false, $is_admin = false, $no_canc
        
        ## socket_sendto( $udp_socket, $jsonmsg, strlen( $jsonmsg ), 0, $appjsona['messaging'][ 'udphostip' ], $appjsona['messaging']['udpport'] );
 
-       if ( getprojectdir( $uuid ) ) {
-           $projectdirs[ $GLOBALS[ 'getprojectdir' ] ] = true;
-       }
     }
 
     foreach ( $tokill as $k => $v ) {
@@ -1101,8 +1118,12 @@ function jobcancel( $jobs, $error_json_exit = false, $is_admin = false, $no_canc
         }
     }
 
-    foreach ( $projectdirs as $k => $v ) {
-        clearprojectlock( $k );
+    foreach ( $projectlocks as $directory => $lockid ) {
+        $result = ga_db_remove( 'joblock', '', [ '_id' => $lockid, 'name' => $directory ], [ 'justOne' => true ], $error_json_exit );
+        if ( !ga_db_status( $result ) ) {
+            $GLOBALS[ 'lasterror' ] = "Cancellation requested, but project lock cleanup failed.";
+            return false;
+        }
     }
 
     $msgs = count( $kjobs ) ? ( "Job id" . ( count( $kjobs ) > 1 ? "s " : " " ) . implode( ",", array_keys( $kjobs ) ) . " cancelled." ) : "";

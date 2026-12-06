@@ -31,7 +31,7 @@ sub write_file {
 # Supply deployment paths only in the generated disposable fixture.
 my @scripts = qw(sys_pull sys_user_config sys_project sys_jobs2 sys_files
                  sys_file_manager_run sys_manageusers sys_userslist sys_captcha sys_jobmonitor
-                 cached_results sys_register_backend);
+                 cached_results sys_register_backend sys_managejob);
 for my $path ((map { "$handlers/$_.php" } @scripts),
               "$ajax/joblog.php", "$ajax/ga_db_lib.php", "$web/util/jobs_history_web.php") {
     my $s = read_file($path);
@@ -51,8 +51,9 @@ write_file($bootstrap, <<'PHP');
 <?php
 chdir(dirname($_SERVER['SCRIPT_FILENAME']));
 // The account report also supports a distinct HTTP administration command.
-if (basename($_SERVER['SCRIPT_FILENAME']) !== 'sys_manageusers.php') {
-    $_REQUEST = json_decode($argv[1], true);
+$input = json_decode($argv[1], true);
+if (basename($_SERVER['SCRIPT_FILENAME']) !== 'sys_manageusers.php' || isset($input['_cmd'])) {
+    $_REQUEST = $input;
 }
 session_name('GENAPP_HTML5_LANGUAGE_OVERRIDES');
 session_id('workflow-test');
@@ -326,8 +327,8 @@ subtest 'generated workflows on disposable MongoDB' => sub {
     $s =~ s{new MongoDB\\Client\(\s*\)}{new MongoDB\\Client("mongodb://127.0.0.1:$port")} or die 'unexpected fixture MongoDB configuration';
     write_file($db, $s);
     my $query = sub {
-        my ($code) = @_;
-        my $out = php_run('-r', 'require $argv[1]; ga_db_open(true); $db=$ga_db_mongo->{$argv[2]}; ' . $code, $db, $database);
+        my ($code, @args) = @_;
+        my $out = php_run('-r', 'require $argv[1]; ga_db_open(true); $db=$ga_db_mongo->{$argv[2]}; ' . $code, $db, $database, @args);
         return $out eq '' ? undef : decode_json($out);
     };
     $query->(<<'PHP');
@@ -527,6 +528,84 @@ PHP
         like($receipt->[1],qr/Email: new\@example\.invalid/,'verified account email is in the body');
         is($query->(q{echo json_encode($db->users->findOne(['name'=>'registration-fixture'])['needsemailverification']);}),
             'verified','verification was persisted');
+    };
+    subtest 'Job Manager cancellation releases only the owned project lock' => sub {
+        plan skip_all => 'PHP ZeroMQ required for job messaging'
+            unless php_run('-r', 'echo extension_loaded("zmq");');
+
+        # Drain real cancellation notifications. The synthetic running records
+        # have no PIDs or worker, so only the generated handler can unlock them.
+        my $listener = open my $ready, '-|', $php, '-r', q{
+            $pull = (new ZMQContext())->getSocket(ZMQ::SOCKET_PULL);
+            $pull->bind('tcp://127.0.0.1:*');
+            echo parse_url($pull->getSockOpt(ZMQ::SOCKOPT_LAST_ENDPOINT), PHP_URL_PORT), "\n";
+            flush();
+            while ($pull->recv() !== false) {}
+        };
+        defined $listener or die "start cancellation receiver: $!";
+        my $port = <$ready> // die 'missing cancellation receiver port';
+        chomp $port;
+        my $config = decode_json(read_file("$tmp/appconfig.json"));
+        $config->{messaging} = {zmqhostip => '127.0.0.1', zmqport => 0+$port};
+        $config->{resources} = {local => ''};
+        write_file("$tmp/appconfig.json", encode_json($config));
+
+        # The generated mail helper loads PEAR on inclusion; these jobs never send mail.
+        write_file("$ajax/Mail.php", "<?php\n");
+        my $user_window = 'single-cancellation-window';
+        php_run('-r', q{session_name('GENAPP_HTML5_LANGUAGE_OVERRIDES'); session_id('workflow-test');
+            session_start(); $_SESSION[$argv[1]]=['logon'=>'single','project'=>'beta'];}, $user_window);
+        my $target_id = $query->(<<'PHP');
+$db->users->updateOne(['name'=>'zero'], ['$set'=>['manageid'=>'cancel-test']]);
+foreach ([['single','alpha'],['single','beta'],['zero','alpha']] as $pair) {
+    list($owner,$project) = $pair;
+    $id = "$owner-$project";
+    $dir = "/fixture/$owner/$project";
+    $db->joblock->insertOne(['_id'=>$id,'user'=>$owner,'name'=>$dir,'jobweight'=>1]);
+    $db->jobs->insertOne(['_id'=>$id,'user'=>$owner,'project'=>$project,'directory'=>$dir,
+        'status'=>['started','running'],'start'=>new MongoDB\BSON\UTCDateTime()]);
+    $db->running->insertOne(['_id'=>$id,'user'=>$owner,'pid'=>[]]);
+}
+echo json_encode((string)$db->users->findOne(['name'=>'zero'])['_id']);
+PHP
+        my $state = sub {
+            return $query->(q{
+                $id=$argv[3];
+                echo json_encode(['lock'=>$db->joblock->findOne(['_id'=>$id]),
+                    'running'=>$db->running->findOne(['_id'=>$id]),
+                    'status'=>$db->jobs->findOne(['_id'=>$id])['status']]);
+            }, shift);
+        };
+        my $cancel = sub {
+            return request("$handlers/sys_managejob.php", {
+                _cmd=>'jobcancel', _window=>$user_window, _logon=>'single', _jid=>shift
+            });
+        };
+        my $other_project = $state->('single-beta');
+        my $other_owner = $state->('zero-alpha');
+        is($cancel->('single-alpha')->{success}, 'true', 'owner cancelled own job');
+        my $cleared = {lock=>undef, running=>undef, status=>[qw(started running cancelled)]};
+        is_deeply($state->('single-alpha'), $cleared, 'handler cleared the target project lock');
+        is_deeply($state->('single-beta'), $other_project, 'same owner, different project untouched');
+        is_deeply($state->('zero-alpha'), $other_owner, 'different owner, same project name untouched');
+
+        is($cancel->('zero-alpha')->{success}, 'false', 'owner scope rejects unrelated job');
+        is_deeply($state->('zero-alpha'), $other_owner, 'unrelated active job and lock intact');
+        $query->(q{$db->running->deleteOne(['_id'=>'zero-alpha']);});
+        my $inactive = $state->('zero-alpha');
+        is($cancel->('zero-alpha')->{success}, 'false', 'fallback also enforces owner scope');
+        is_deeply($state->('zero-alpha'), $inactive, 'fallback preserves unrelated job and lock');
+        $query->(q{$db->running->insertOne(['_id'=>'zero-alpha','user'=>'zero','pid'=>[]]);});
+        my $admin = request("$handlers/sys_manageusers.php", {_cmd=>'jobcancel',
+            _jid=>'zero-alpha', _id=>$target_id, _name=>'zero', _manageid=>'cancel-test'});
+        is($admin->{success}, 'true', 'verified administrator cancelled for selected owner');
+        is_deeply($state->('zero-alpha'), $cleared, 'administrator cleared only selected owner target');
+        is_deeply($state->('single-beta'), $other_project, 'control survives administrator cleanup');
+        $query->(q{$db->running->deleteOne(['_id'=>'single-beta']);});
+        is($cancel->('single-beta')->{success}, 'true', 'owned non-running fallback preserved');
+        is_deeply($state->('single-beta')->{lock}, $other_project->{lock}, 'fallback leaves lock alone');
+        kill 'TERM', $listener;
+        close $ready;
     };
     $query->('$db->drop();');
 };
