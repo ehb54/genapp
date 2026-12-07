@@ -10,7 +10,7 @@ host="${GENAPP_ZAZZIE_HOST:-$default_host}"
 container="${GENAPP_ZAZZIE_CONTAINER:-$default_container}"
 core_dir="${GENAPP_ZAZZIE_CORE_DIR:-$default_core_dir}"
 gz_dir="${GENAPP_ZAZZIE_GZ_DIR:-$default_gz_dir}"
-branch="${GENAPP_ZAZZIE_CORE_BRANCH:-php7designer}"
+branch="${GENAPP_ZAZZIE_CORE_BRANCH:-ui2-react}"
 ref="${GENAPP_ZAZZIE_CORE_REF:-HEAD}"
 generate_mode=""
 generate_language=""
@@ -216,21 +216,23 @@ Rerun with --stash-dirty to preserve those changes in a git stash and continue.
 EOF
         exit 1
     fi
+fi
+
+stamp "Fetch"
+git fetch origin "refs/heads/$branch"
+
+if ! git merge-base --is-ancestor "$required_commit" FETCH_HEAD; then
+    echo "Required commit $required_commit is outside the fetched origin/$branch history or unavailable." >&2
+    exit 1
+fi
+
+if [[ -n "$dirty" ]]; then
     echo "Preserving dirty server core changes in a stash."
     git stash push -u -m "zazzie3 core update $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 fi
 
-stamp "Fetch"
-git fetch origin "$branch"
-
 if [[ "$current_branch" != "$branch" ]]; then
     echo "Switching GenApp core branch: $current_branch -> $branch"
-    git checkout "$branch"
-fi
-
-if ! git cat-file -e "${required_commit}^{commit}" 2>/dev/null; then
-    echo "Required commit is not present after fetch: $required_commit" >&2
-    exit 1
 fi
 
 stamp "Fast-forward"
