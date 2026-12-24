@@ -18,6 +18,7 @@ const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
 
+async function runRuntimeChecks() {
 const repoRoot = "$repo_root";
 const surfaceSource = fs.readFileSync(path.join(repoRoot, "languages/ui2/add/js/plotly-surface.js"), "utf8");
 const layoutSource = fs.readFileSync(path.join(repoRoot, "languages/ui2/add/js/plotly-layout.js"), "utf8");
@@ -641,8 +642,15 @@ assert.strictEqual(numericApplyCalls[0][0],numericOutput);
 assert.strictEqual(numericApplyCalls[0][1],".5e","UI2 forwards the application format to the shared helper");
 window.GenAppPlotlyLayout.applyNumericHoverFormat=numericOriginalApply;
 window.GenAppUi2App.directives={};
-assert.strictEqual(hooks.plotlyDisplayFigure(numericSavedFigure),numericSavedFigure,"non-opted-in UI2 preserves its original display path");
-
+const plainDisplayFigure = hooks.plotlyDisplayFigure(numericSavedFigure);
+// Normalize the VM's objects before comparing the saved JSON content.
+assert.deepStrictEqual(JSON.parse(JSON.stringify(plainDisplayFigure)), JSON.parse(numericSavedBefore),
+  "without hover directives UI2 preserves the figure contents");
+plainDisplayFigure.data[0].y[0] = 42;
+plainDisplayFigure.data[0].error_y.array[0] = 0.5;
+plainDisplayFigure.layout.yaxis.type = "linear";
+assert.strictEqual(JSON.stringify(numericSavedFigure), numericSavedBefore,
+  "display edits leave saved values, uncertainties and axis settings intact");
 
 // Neutral tool fixtures exercise shared behavior without application ids.
 assert(hooks.isToolView({layout:"tool"}));
@@ -2762,8 +2770,9 @@ const displayedFigure = {
   data: [{ x: [3, 4], y: [5, 6], name: "displayed" }],
   layout: { title: "Displayed", width: 900, height: 600 }
 };
-handoffConfig.modeBarButtonsToAdd.find((button) => button?.name === "editInChartEditor").click(displayedFigure);
+await handoffConfig.modeBarButtonsToAdd.find((button) => button?.name === "editInChartEditor").click(displayedFigure);
 const handoffKey = Object.keys(window.__localStorage).find((key) => key.startsWith("gace_"));
+assert.ok(handoffKey, "Chart Editor stores the handoff snapshot before the click handler finishes");
 const handoffSnapshot = JSON.parse(window.__localStorage[handoffKey]);
 assert.strictEqual(JSON.stringify(handoffSnapshot.data), JSON.stringify(displayedFigure.data), "Chart Editor handoff preserves the displayed trace data");
 assert.strictEqual(handoffSnapshot.layout.title, "Displayed", "Chart Editor handoff preserves the displayed layout");
@@ -5709,7 +5718,7 @@ assert.strictEqual(
   "refreshed pane-fitted Plotly output keeps producer height out of the client layout"
 );
 assert.deepStrictEqual(
-  rememberedPlot.data[0].y,
+  Array.from(rememberedPlot.data[0].y),
   [20, 30, 40],
   "refreshed Plotly output uses the latest remembered appended data"
 );
@@ -6569,20 +6578,24 @@ async function verifyToolSubmissionGuards() {
   Object.assign(hooks.state,saved);
 }
 
-setImmediate(() => {
-  context.fetch = async (url) => ({
-    ok: true,
-    status: 200,
-    async arrayBuffer() {
-      const content = String(url).includes("row=1") ? "second scenario file\\n" : "neutral scenario file\\n";
-      const bytes = Uint8Array.from(Buffer.from(content, "utf8"));
-      return bytes.buffer;
-    }
-  });
-  verifyInstalledVersionRefresh().then(verifyToolSubmissionGuards).then(verifyScenarioFileHydration).catch((error) => {
-    console.error(error);
-    process.exitCode = 1;
-  });
+await new Promise(setImmediate);
+context.fetch = async (url) => ({
+  ok: true,
+  status: 200,
+  async arrayBuffer() {
+    const content = String(url).includes("row=1") ? "second scenario file\\n" : "neutral scenario file\\n";
+    const bytes = Uint8Array.from(Buffer.from(content, "utf8"));
+    return bytes.buffer;
+  }
+});
+await verifyInstalledVersionRefresh();
+await verifyToolSubmissionGuards();
+await verifyScenarioFileHydration();
+}
+
+runRuntimeChecks().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
 });
 JS
 close $fh;
