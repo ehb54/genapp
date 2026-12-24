@@ -631,8 +631,6 @@ export function ScientificWorkbench({ module, fields, view, bridge, submitted: i
     setWorkspaceExpanded(false)
   }, [])
 
-  const lifecycleState = String(runtime.lifecycle?.state || (submitting ? "submitting" : "editing"))
-  const lifecycleMessage = String(runtime.lifecycle?.error || runtime.lifecycle?.message || lifecycleState)
   const hasRunContext = Boolean(submitted || runtime.run)
   const hasAvailableOutput = Object.values(runtimeOutputs).some(Boolean)
   const { showResultsPane, showRunStatus } = resultsVisibility({
@@ -643,6 +641,10 @@ export function ScientificWorkbench({ module, fields, view, bridge, submitted: i
     hasScenarioReview: Boolean(testScenarios.selectedId),
   })
   const runCue = hasRunContext ? runCueMessage(runtime) : undefined
+  const lifecycleState = String(runtime.lifecycle?.state || (submitting ? "submitting" : "editing"))
+  const lifecycleMessage = runCue?.finalizing
+    ? runCue.text
+    : String(runtime.lifecycle?.error || runtime.lifecycle?.message || lifecycleState)
   const renderInputSection = (section: WorkbenchSection, depth = 0): React.ReactNode => {
     if (!repeatExpressionActive(section.repeat, liveValues)) return null
     const sectionFields = (section.fields || []).map((id) => fieldsById.get(id)).filter(Boolean) as Ui2Field[]

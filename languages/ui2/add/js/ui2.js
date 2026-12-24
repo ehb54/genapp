@@ -425,7 +425,8 @@
     showLegacyMessagePayload(payload);
     applyRuntimePayload(payload, contextToken);
     const status = runtimeStatus(payload);
-    if (status && state.activeJob?.statusNode) {
+    // React renders its own status. A socket message can precede the results.
+    if (status && state.activeJob?.statusNode && !isReactWorkbenchView(state.view)) {
       setSubmitStatus(state.activeJob.statusNode, statusLabel(status), statusKind(status));
     }
   }
@@ -1751,6 +1752,7 @@
       return;
     }
     stopJobPolling();
+    state.jobEvents.reset("", moduleId);
     beginRuntimeOutputContext(moduleId);
 
     if (nodes.input) {
@@ -1774,7 +1776,6 @@
       state.serverSelections = {};
       clearFileReselectionWarnings();
       setSubmittedRunContext(null);
-      state.jobEvents.reset("", moduleId);
       await loadTestScenarios(moduleId);
       beginViewReady();
       renderModule(options);
@@ -8323,7 +8324,6 @@
       }
       const uuid = createUuid();
       const contextToken = beginJobOutputContext(state.moduleId, uuid);
-      state.jobEvents.reset(uuid, state.moduleId);
       state.jobEvents.setLifecycle({ state: "submitting" });
       refreshTestScenarioVerification("submitting");
       subscribeRuntimeMessages(uuid);
@@ -8348,8 +8348,10 @@
       }
       state.jobEvents.setLifecycle({ state: "running", run: jobUuid });
       refreshTestScenarioVerification("running");
-      applyRuntimePayload(payload, contextToken);
-      setSubmitStatus(status, `Started${jobUuid ? ` (${jobUuid})` : ""}`, "ok");
+      applyJobResponse(payload, contextToken);
+      if (!isReactWorkbenchView(state.view) || !isTerminalStatus(runtimeStatus(payload))) {
+        setSubmitStatus(status, `Started${jobUuid ? ` (${jobUuid})` : ""}`, "ok");
+      }
       renderSubmitResponse(payload);
       if (jobUuid && !isTerminalStatus(runtimeStatus(payload))) {
         if (isToolView(state.view) && state.view.tool?.stopLabel) {
@@ -9127,7 +9129,9 @@
 
   function beginJobOutputContext(moduleId, jobUuid) {
     state.lastLegacyMessageKey = "";
-    return beginRuntimeOutputContext(moduleId || state.moduleId, jobUuid || "");
+    const token = beginRuntimeOutputContext(moduleId || state.moduleId, jobUuid || "");
+    state.jobEvents.reset(token.jobUuid, token.moduleId);
+    return token;
   }
 
   function startJobPolling(
@@ -9204,7 +9208,7 @@
           state.activeJob.getInput = false;
         }
       }
-      applyRuntimePayload(payload, activeToken);
+      applyJobResponse(payload, activeToken);
       if (state.activeJob?.uuid === uuid && state.activeJob.subscribeAfterFirstPoll) {
         state.activeJob.subscribeAfterFirstPoll = false;
         subscribeRuntimeMessages(uuid);
@@ -9212,7 +9216,7 @@
       renderSubmitResponse(payload);
 
       const status = runtimeStatus(payload);
-      if (status) {
+      if (status && !isReactWorkbenchView(state.view)) {
         setSubmitStatus(statusNode, statusLabel(status), statusKind(status));
       }
       if (isTerminalStatus(status)) {
@@ -9926,6 +9930,7 @@
     let legacySequence = 0;
     let lifecycle = null;
     let lifecycleSource = "";
+    let finalResponseApplied = false;
     let channels = {};
     let expectFirstSequence = false;
     let cachedSnapshot = null;
@@ -9956,6 +9961,7 @@
       legacySequence = 0;
       lifecycle = null;
       lifecycleSource = "";
+      finalResponseApplied = false;
       channels = {};
       expectFirstSequence = Boolean(run);
       seen.clear();
@@ -10118,6 +10124,7 @@
       }
       lifecycle = nextLifecycle;
       lifecycleSource = stringValue(options.source || "local");
+      if (options.finalResponseApplied) finalResponseApplied = true;
       notify();
       return true;
     }
@@ -10132,6 +10139,7 @@
         lastSequence,
         missingSequences: Array.from(missing).sort((a, b) => a - b),
         pendingSequences: Array.from(pending.keys()).sort((a, b) => a - b),
+        finalResponseApplied,
         lifecycle: cloneUi2Value(lifecycle),
         channels: cloneUi2Value(channels)
       };
@@ -10267,6 +10275,18 @@
         // Passing only .structure loses that layer before the renderer can load it.
         renderNglOutput(output, event.payload);
       }
+    }
+  }
+
+  // Only a submit or results response owns final output. Publish success after
+  // every field has been applied, regardless of the order of keys in the JSON.
+  function applyJobResponse(payload, contextToken) {
+    applyRuntimePayload(payload, contextToken);
+    const status = runtimeStatus(payload);
+    if (isReactWorkbenchView(state.view) && runtimeOutputContextMatches(contextToken)
+        && isTerminalStatus(status)) {
+      const success = ["complete", "completed", "finished"].includes(status);
+      state.jobEvents.setLifecycle({ state: status }, { source: "legacy", finalResponseApplied: success });
     }
   }
 
@@ -14908,6 +14928,7 @@
       legacyMessageFromPayload,
       legacyMessageDedupeKey,
       legacyErrorDetail,
+      applyJobResponse,
       applyRuntimePayload,
       applyInputPayload,
       deferUnavailableReactWorkbenchInput,

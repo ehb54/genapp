@@ -179,6 +179,7 @@ export type JobEventTopic = {
 
 export type JobRuntimeSnapshot = {
   run: string
+  finalResponseApplied: boolean
   module: string
   lastSequence: number
   missingSequences: number[]

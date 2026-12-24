@@ -510,6 +510,8 @@ assert.strictEqual(inheritedSurfaceProfile.palette.primary, "#112233",
   "surface palette selection never mutates the resolved profile");
 
 const hooks = context.window.GenAppUi2TestHooks;
+verifyFinalResponseTiming();
+if (process.env.UI2_FINAL_RESPONSE_ONLY === "1") process.exit(0);
 
 // Native fallback consumes the same opt-in group availability as React.
 const availabilitySavedView = hooks.state.view;
@@ -6479,6 +6481,74 @@ async function verifyScenarioFileHydration() {
   assert.deepStrictEqual(repeatedSubmitData.get("sample_count-sample_files-1"), ["sample_second.txt"], "core-owned fallback preserves an emptied repeated row independently");
   assert.strictEqual(repeatedSubmitData.get("_ui2_test_scenario_catalog_revision"), "fixture-2", "schema 2 submission persists the catalog revision");
   repeatedForm.remove();
+}
+
+function verifyFinalResponseTiming() {
+  const saved = { view: hooks.state.view, moduleId: hooks.state.moduleId, module: hooks.state.module };
+  const moduleId = "neutral_results";
+  hooks.state.moduleId = moduleId;
+  hooks.state.module = { fields: [] };
+  hooks.state.view = { renderer: "react-workbench" };
+  const store = hooks.state.jobEvents;
+  const ready = () => store.snapshot().finalResponseApplied;
+  for (const order of [["progress", "lifecycle"], ["lifecycle", "progress"]]) {
+    const run = "run-" + order[0];
+    const token = hooks.beginJobOutputContext(moduleId, run);
+    assert.strictEqual(ready(), false, "new job resets previous response");
+    order.forEach((channel, index) => {
+      hooks.applyRuntimePayload({ _job_event: {
+        version: 1, run, module: moduleId, sequence: index + 1, channel, topic: "run",
+        operation: channel === "progress" ? "snapshot" : "complete",
+        payload: channel === "progress" ? { fraction: 1 } : { state: "completed" }
+      } }, token);
+      assert.strictEqual(store.snapshot().lastSequence, index + 1);
+      assert.strictEqual(ready(), false, "live progress and terminal events cannot publish success");
+    });
+    hooks.applyRuntimePayload({ _status: "complete" }, token);
+    assert.strictEqual(ready(), false, "socket completion is not the results response");
+    hooks.applyJobResponse({ _status: "running", preview: "partial" }, token);
+    assert.strictEqual(ready(), false, "a preview from a running poll cannot release the cue");
+    const seen = [];
+    const unsubscribe = store.subscribe(s => {
+      if (s.finalResponseApplied) seen.push(hooks.state.runtimeOutputs.result);
+    });
+    hooks.applyJobResponse({ _status: "complete", result: "final" }, token);
+    unsubscribe();
+    assert.deepStrictEqual(seen, ["final"], "publish success only after applying the output");
+    const attached = hooks.beginJobOutputContext(moduleId, run);
+    hooks.applyJobResponse({ _status: "complete", result: "stale" }, token);
+    assert.strictEqual(ready(), false, "prior response for the same job cannot finish reattachment");
+    assert.strictEqual(hooks.state.runtimeOutputs.result, undefined);
+    hooks.applyJobResponse({ result: "saved", _status: "finished" }, attached);
+    assert.strictEqual(ready(), true, "saved job accepts its own final response");
+  }
+  const immediate = hooks.beginJobOutputContext(moduleId, "immediate");
+  hooks.applyJobResponse({ _status: "completed" }, immediate);
+  assert.strictEqual(ready(), true, "an immediate successful response needs no optional output");
+  const changed = hooks.beginJobOutputContext("another_module", "other-job");
+  hooks.applyJobResponse({ _status: "complete" }, immediate);
+  assert.strictEqual(ready(), false, "module change rejects stale success");
+  hooks.applyJobResponse({ _status: "failed" }, changed);
+  assert.strictEqual(ready(), false);
+  assert.strictEqual(store.snapshot().lifecycle.state, "failed");
+  for (const state of ["failed", "cancelled"]) {
+    const token = hooks.beginJobOutputContext(moduleId, state);
+    hooks.applyRuntimePayload({ _job_event: {
+      version: 1, run: state, module: moduleId, sequence: 1, channel: "lifecycle",
+      topic: "run", operation: "complete", payload: { state }
+    } }, token);
+    hooks.applyJobResponse({ _status: "complete" }, token);
+    assert.strictEqual(store.snapshot().lifecycle.state, state);
+    assert.strictEqual(ready(), false, "a successful outer command cannot mask " + state);
+  }
+  hooks.state.view = {};
+  const native = hooks.beginJobOutputContext(moduleId, "native");
+  hooks.applyJobResponse({ _status: "complete", result: "native" }, native);
+  assert.strictEqual(ready(), false, "native view keeps the legacy lifecycle");
+  assert.strictEqual(store.snapshot().lifecycle.state, "complete");
+  assert.strictEqual(hooks.state.runtimeOutputs.result, "native");
+  Object.assign(hooks.state, saved);
+  store.reset();
 }
 
 async function verifyToolSubmissionGuards() {

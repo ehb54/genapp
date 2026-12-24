@@ -40,6 +40,7 @@ import { runCueMessage } from "$helper_url";
 
 const snapshot = (lifecycle = null, channels = {}, run = "run-1") => ({
   run,
+  finalResponseApplied: false,
   module: "neutral_module",
   lastSequence: 0,
   missingSequences: [],
@@ -54,7 +55,22 @@ assert.deepEqual(
 );
 assert.deepEqual(runCueMessage(snapshot({ state: "failed" })), { text: "Run failed", tone: "warning" });
 assert.deepEqual(runCueMessage(snapshot({ state: "cancelled" })), { text: "Run cancelled", tone: "warning" });
-assert.deepEqual(runCueMessage(snapshot({ state: "completed" })), { text: "Run completed", tone: "normal" });
+const full = { progress: { run: { value: { fraction: 1 } } } };
+const pending = { text: "Finalizing results", tone: "normal", finalizing: true };
+for (const state of ["complete", "completed", "finished", "finalizing"]) {
+  assert.deepEqual(runCueMessage(snapshot({ state })), pending);
+  assert.deepEqual(runCueMessage(snapshot({ state }, full)), pending);
+}
+assert.deepEqual(runCueMessage(snapshot({ state: "running" }, full)), pending);
+for (const text of ["run complete", "analysis is done", "completed successfully"]) {
+  assert.match(runCueMessage(snapshot(null, { log: { run: { value: text } } })).text, /^Running/);
+}
+const finished = { ...snapshot({ state: "complete" }), finalResponseApplied: true };
+assert.deepEqual(runCueMessage(finished), { text: "Run completed", tone: "normal" });
+assert.equal(runCueMessage({ ...finished, channels: full }).text, "Run completed");
+for (const state of ["cancelled", "failed"]) {
+  assert.equal(runCueMessage({ ...finished, lifecycle: { state }, channels: full }).text, "Run " + state);
+}
 assert.deepEqual(
   runCueMessage(snapshot({ state: "running" })),
   { text: "Starting job · runtime stream connecting", tone: "normal" }

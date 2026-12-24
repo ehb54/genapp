@@ -10755,21 +10755,27 @@ function Wr(e) {
 		tone: "warning"
 	};
 	let i = Br(e), a = Vr(e), o = Ur(i, /accepted\s+(\d+\s+out\s+of\s+\d+)\s*:/i) || (Hr(a.accepted) && Hr(a.attempted) ? `${Hr(a.accepted)} / ${Hr(a.attempted)}` : null), s = Ur(i, /Configurations and statistics saved in\s+(.+?)\s+directory/i), c = [
+		"finalizing",
 		"complete",
 		"completed",
 		"finished"
-	].includes(n) || Number(a.fraction) >= 1 || /(?:is done|completed successfully|run complete)/i.test(i), l = /(?:unhandled exception|traceback|error:|exception)/i.test(i), u = Object.keys(a).length > 0;
-	if (l && !c) return {
+	].includes(n) || Number(a.fraction) >= 1, l = /(?:unhandled exception|traceback|error:|exception)/i.test(i), u = Object.keys(a).length > 0;
+	if (l && !e.finalResponseApplied) return {
 		text: "Needs attention · driver reported an exception",
 		tone: "warning"
 	};
-	if (c) {
+	if (e.finalResponseApplied) {
 		let e = ["Run completed"];
 		return o && e.push(`accepted ${o}`), s && e.push(`outputs saved in ${s}`), {
 			text: e.join(" · "),
 			tone: "normal"
 		};
 	}
+	if (c) return {
+		text: "Finalizing results",
+		tone: "normal",
+		finalizing: !0
+	};
 	if (!u && !i && !e.run) return {
 		text: "Starting job · waiting for first runtime message",
 		tone: "normal"
@@ -11234,13 +11240,13 @@ function si({ module: e, fields: t, view: n, bridge: r, submitted: i }) {
 		ue(!0), E(!1), fe(!1);
 	}, []), Be = S.useCallback(() => {
 		ue(!1), E(!1), fe(!1);
-	}, []), Ve = String(ye.lifecycle?.state || (ne ? "submitting" : "editing")), He = String(ye.lifecycle?.error || ye.lifecycle?.message || Ve), Ue = !!(M || ye.run), { showResultsPane: We, showRunStatus: Ge } = Gr({
+	}, []), Ve = !!(M || ye.run), { showResultsPane: He, showRunStatus: Ue } = Gr({
 		submitting: ne,
-		hasRunContext: Ue,
+		hasRunContext: Ve,
 		hasAvailableOutput: Object.values(be).some(Boolean),
 		hasActionReview: !!w,
 		hasScenarioReview: !!N.selectedId
-	}), Ke = Ue ? Wr(ye) : void 0, qe = (e, t = 0) => {
+	}), We = Ve ? Wr(ye) : void 0, Ge = String(ye.lifecycle?.state || (ne ? "submitting" : "editing")), Ke = We?.finalizing ? We.text : String(ye.lifecycle?.error || ye.lifecycle?.message || Ge), qe = (e, t = 0) => {
 		if (!ti(e.repeat, s)) return null;
 		let n = (e.fields || []).map((e) => ve.get(e)).filter(Boolean), i = (e.workflowChoices || []).map((e) => [e, f[e]]).filter(([, e]) => !!e);
 		return /* @__PURE__ */ (0, R.jsxs)(Zt, {
@@ -11298,7 +11304,7 @@ function si({ module: e, fields: t, view: n, bridge: r, submitted: i }) {
 				n.heading?.description && /* @__PURE__ */ (0, R.jsx)("p", { children: n.heading.description })
 			] })
 		}), /* @__PURE__ */ (0, R.jsxs)("div", {
-			className: `ui2-workbench-grid${le || de ? " ui2-workbench-grid-inputs-hidden" : ""}${We ? "" : " ui2-workbench-grid-configuration-only"}${p && (!M || D) ? " ui2-workbench-grid-inputs-wide" : ""}`,
+			className: `ui2-workbench-grid${le || de ? " ui2-workbench-grid-inputs-hidden" : ""}${He ? "" : " ui2-workbench-grid-configuration-only"}${p && (!M || D) ? " ui2-workbench-grid-inputs-wide" : ""}`,
 			children: [/* @__PURE__ */ (0, R.jsxs)("aside", {
 				className: "ui2-workbench-input-pane",
 				hidden: le || de,
@@ -11449,11 +11455,11 @@ function si({ module: e, fields: t, view: n, bridge: r, submitted: i }) {
 							className: "ui2-submit-status",
 							id: "ui2-submit-status",
 							role: "status",
-							children: Ve === "editing" ? "" : He
+							children: Ge === "editing" ? "" : Ke
 						})]
 					})
 				]
-			}), We && /* @__PURE__ */ (0, R.jsxs)("main", {
+			}), He && /* @__PURE__ */ (0, R.jsxs)("main", {
 				className: "ui2-workbench-results-pane",
 				children: [
 					M && le && /* @__PURE__ */ (0, R.jsx)("div", {
@@ -11476,7 +11482,7 @@ function si({ module: e, fields: t, view: n, bridge: r, submitted: i }) {
 							e.passed ? "passed" : e.unsupported ? "unsupported" : "failed"
 						] }, e.id)) : /* @__PURE__ */ (0, R.jsx)("p", { children: "Verification will run after the job reaches a terminal state." }) })]
 					}),
-					Ge && _ && /* @__PURE__ */ (0, R.jsxs)(Zt, {
+					Ue && _ && /* @__PURE__ */ (0, R.jsxs)(Zt, {
 						className: "ui2-workbench-progress-card",
 						children: [/* @__PURE__ */ (0, R.jsx)(Qt, { children: /* @__PURE__ */ (0, R.jsxs)("div", { children: [/* @__PURE__ */ (0, R.jsx)($t, { children: _.title }), _.description && /* @__PURE__ */ (0, R.jsx)(en, { children: _.description })] }) }), /* @__PURE__ */ (0, R.jsx)(tn, { children: /* @__PURE__ */ (0, R.jsx)(qr, {
 							bridge: r,
@@ -11484,8 +11490,8 @@ function si({ module: e, fields: t, view: n, bridge: r, submitted: i }) {
 							role: "output"
 						}) })]
 					}),
-					Ge && n.results?.runtimeLog && /* @__PURE__ */ (0, R.jsx)(oi, {
-						cue: Ke,
+					Ue && n.results?.runtimeLog && /* @__PURE__ */ (0, R.jsx)(oi, {
+						cue: We,
 						defaultOpen: n.results.runtimeLog.defaultOpen,
 						description: n.results.runtimeLog.description,
 						open: O,

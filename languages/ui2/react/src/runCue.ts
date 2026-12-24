@@ -3,6 +3,7 @@ import type { JobRuntimeSnapshot } from "./types.js"
 export type RunCue = {
   text: string
   tone: "normal" | "warning"
+  finalizing?: boolean
 }
 
 export function runtimeLogText(snapshot: JobRuntimeSnapshot): string {
@@ -53,19 +54,21 @@ export function runCueMessage(snapshot: JobRuntimeSnapshot): RunCue {
         : null
     )
   const outputDir = firstLogMatch(log, /Configurations and statistics saved in\s+(.+?)\s+directory/i)
-  const completed = ["complete", "completed", "finished"].includes(lifecycleState)
+  const finalizing = ["finalizing", "complete", "completed", "finished"].includes(lifecycleState)
     || Number(progress.fraction) >= 1
-    || /(?:is done|completed successfully|run complete)/i.test(log)
   const hasException = /(?:unhandled exception|traceback|error:|exception)/i.test(log)
   const hasProgress = Object.keys(progress).length > 0
-  if (hasException && !completed) {
+  if (hasException && !snapshot.finalResponseApplied) {
     return { text: "Needs attention · driver reported an exception", tone: "warning" }
   }
-  if (completed) {
+  if (snapshot.finalResponseApplied) {
     const parts = ["Run completed"]
     if (accepted) parts.push(`accepted ${accepted}`)
     if (outputDir) parts.push(`outputs saved in ${outputDir}`)
     return { text: parts.join(" · "), tone: "normal" }
+  }
+  if (finalizing) {
+    return { text: "Finalizing results", tone: "normal", finalizing: true }
   }
   if (!hasProgress && !log && !snapshot.run) {
     return { text: "Starting job · waiting for first runtime message", tone: "normal" }
