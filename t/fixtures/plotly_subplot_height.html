@@ -1,6 +1,6 @@
 <!doctype html>
 <meta charset="utf-8">
-<title>Neutral subplot height baseline — #352 Phase A</title>
+<title>Neutral subplot height and lifecycle checks</title>
 <link rel="stylesheet" href="../../languages/ui2/add/css/ui2.css">
 <link rel="stylesheet" href="../../languages/ui2/add/react/ui2-react.css">
 <style>body{margin:0;padding:8px}#allocation{width:1200px;min-width:0}#native-owner{width:100%;min-width:0}.fixture-native{width:100%}#report{white-space:pre-wrap}</style>
@@ -12,6 +12,7 @@
 (async()=>{
  'use strict';
  const copy=x=>JSON.parse(JSON.stringify(x)),api=GenAppPlotlyLayout,allocation=document.getElementById('allocation');
+ const historical=new URLSearchParams(location.search).has('historical352');
  const code=await(await fetch('../../languages/ui2/add/js/ui2.js')).text();
  const names=['renderPlotlyOutput','plotlyLayoutForOutput','defaultPlotlyLayout','plotlyDisplayFigure','applyPlotlyNumericHoverFormat','plotlyLegendKeys','applyPlotlyLegendPlacement','plotlyLegendFitUpdate','fitPlotlyLegendsBelowPlot','fitPlotlyAxisTitles','fitPlotlyAnnotations','fitPlotlyPresentationGeometry','plotlyOutputReadyForRelayout','plotPresentationForOutput','plotGeometryForOutput','plotlyFitMode','observeFitPlotlyOutput','disconnectPlotlyOutputObserver','resizePlotlyOutputWhenVisible','resizePlotlyOutputToVisibleBox','refreshPlotlyOutputIfNeeded','releasePlotlyOutputs','chartEditorLayout'];
  const bodies=names.map(name=>{
@@ -20,7 +21,7 @@
   return code.slice(start,end);
  }).join('\n');
  let g,source,saved,mode,selection,events=0,pointer=[],runtime,outputListeners=new Set();
- const runtimeSnapshot={run:'neutral',module:'neutral',channels:{},lastSequence:0,missingSequences:[],pendingSequences:[],lifecycle:{status:'complete'}};
+ const runtimeSnapshot={run:'neutral',module:'neutral',channels:{},lastSequence:0,missingSequences:[],pendingSequences:[],finalResponseApplied:true,lifecycle:{state:'complete'}};
  const state={view:{results:{groups:[]}}};
  // Backend/auth/transport are absent. Rendering, fitting, observation and React
  // mounting are production code. The neutral profile fixes readable test fonts.
@@ -57,6 +58,8 @@
  }
  function figure(kind='three',legend=true){
   const layout={title:'Independent measurement previews',uirevision:'neutral'};
+  // Current spacing requires an explicit column. Keep the original free domains as a separate control.
+  if(kind==='grid')layout.grid={rows:3,columns:1,subplots:[['xy'],['x2y2'],['x3y3']]};
   const rows=kind==='one'?1:kind==='two'?2:kind==='overlay'?4:3;
   const domains=rows===1?[[0,1]]:rows===2?[[.6,1],[0,.4]]:rows===3?[[.70,1],[.38,.62],[0,.30]]:[[.57,1],[.57,1],[0,.36],[0,.36]];
   const data=[];
@@ -99,7 +102,7 @@
    sourceUnchanged:JSON.stringify(source)===saved,scientificDataUnchanged:source.data.every((t,i)=>JSON.stringify(scientific(t))===JSON.stringify(scientific(g.data[i]))),
    ranges:Object.fromEntries(Object.keys(source.layout).filter(k=>/^[xy]axis\d*$/.test(k)).map(k=>[k,f[k].range.slice()])),
    domains:Object.fromEntries(Object.keys(source.layout).filter(k=>/^[xy]axis\d*$/.test(k)).map(k=>[k,f[k].domain.slice()])),
-   status:api.subplotSpacingStatus(g),events,observerRegistered:!!g._ui2PlotlyResizeObserver,actualReactMounted:mode==='react'&&!!allocation.querySelector('.ui2-workbench-react'),
+   status:historical?api.subplotSpacingStatus(g):null,events,observerRegistered:!!g._ui2PlotlyResizeObserver,actualReactMounted:mode==='react'&&!!allocation.querySelector('.ui2-workbench-react'),
    labels:labels.map(n=>n.textContent),points:pointer,hoverIntrusions,ownedMinHeight:g.style.minHeight||'',minHeightPriority:g.style.getPropertyPriority('min-height'),horizontalOverflow:Math.max(0,g.scrollWidth-g.clientWidth)};
  }
  function attachEvents(){g.on('plotly_afterplot',()=>events++);g.on('plotly_hover',ev=>{pointer=ev.points.map(p=>({curve:p.curveNumber,x:p.x,y:p.y}));});}
