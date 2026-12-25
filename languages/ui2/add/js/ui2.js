@@ -8271,6 +8271,11 @@
       return;
     }
     stopJobPolling();
+    // Both renderers prevent the browser's default reset. Defaults only clear the display.
+    form.querySelectorAll(".ui2-native-file[data-field-id]").forEach((picker) => {
+      picker.value = "";
+      delete picker.dataset.testScenarioFilename;
+    });
     state.serverSelections = {};
     state.pendingInputValues = {};
     state.testScenarioFiles = new Map();

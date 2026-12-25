@@ -1641,6 +1641,65 @@ assert.strictEqual(
 );
 document.body.children = [];
 
+{
+  const previous = hooks.state.module;
+  const fields = [
+    { id: "source", role: "input", type: "lrfile", required: "true" },
+    { id: "optional", role: "input", type: "lrfile", repeat: "mode:extra" },
+    { id: "attachment", role: "input", type: "lrfile", repeat: "count" }
+  ];
+  hooks.state.module = { fields };
+  const form = createNode("form");
+  form.id = "ui2-form";
+  document.body.appendChild(form);
+  function choose(field, repeatTableIndex) {
+    const control = hooks.renderFileControl(field, { repeatTableIndex });
+    form.appendChild(control);
+    const picker = control.querySelector(".ui2-native-file");
+    const display = control.querySelector(".ui2-file-picker input");
+    const file = new context.File([], field.id + ".txt");
+    // A browser clears FileList when value is cleared and ignores an unchanged selection.
+    picker.files = [];
+    Object.defineProperty(picker, "value", {
+      get() { return this.files[0]?.name || ""; },
+      set(value) { assert.strictEqual(value, ""); this.files = []; }
+    });
+    function select() {
+      if (picker.files[0] === file) return;
+      picker.files = [file];
+      picker.dispatchEvent(new context.Event("change"));
+    }
+    select();
+    assert.strictEqual(display.value, file.name);
+    return { picker, display, select };
+  }
+  const source = choose(fields[0]);
+  const optional = choose(fields[1]);
+  const rows = [choose(fields[2], 0), choose(fields[2], 1)];
+  const before = hooks.buildSubmitFormData(form, "before-reset");
+  assert.deepStrictEqual(before.get("optional"), ["optional.txt"]);
+  assert.deepStrictEqual(before.get("count-attachment-1"), ["attachment.txt"]);
+  optional.picker.disabled = true;
+  hooks.resetModuleForm(form);
+  for (const { picker, display } of [source, optional, ...rows]) {
+    assert.strictEqual(display.value, "", "reset clears the displayed filename");
+    assert.strictEqual(picker.files.length, 0, "reset clears the native file selection");
+  }
+  assert.strictEqual(hooks.validateModuleForm(form).control, source.display, "reset requires a new file");
+  optional.picker.disabled = false;
+  source.select();
+  assert.strictEqual(source.display.value, "source.txt", "the same file can be reselected after reset");
+  assert.strictEqual(hooks.validateModuleForm(form), null);
+  hooks.syncValues(form);
+  const payload = hooks.buildSubmitFormData(form, "reset-test");
+  assert.deepStrictEqual(payload.get("source"), ["source.txt"]);
+  assert(!payload.get("optional")?.includes("optional.txt"), "no stale conditional upload");
+  assert.strictEqual(payload.get("count-attachment-0"), undefined, "no stale first-row upload");
+  assert.strictEqual(payload.get("count-attachment-1"), undefined, "no stale second-row upload");
+  form.remove();
+  hooks.state.module = previous;
+}
+
 function ui2FormControl(form, fieldId, value, repeatIndex) {
   const control = createNode("input");
   control.type = "text";
@@ -6364,6 +6423,7 @@ async function verifyScenarioFileHydration() {
   hooks.state.testScenarios.selectedId = "local_text_asset";
   hooks.resetModuleForm(form);
   assert.strictEqual(hooks.state.testScenarios.selectedId, "", "resetting inputs clears the selected scenario identity");
+  assert.strictEqual(remountedFilePicker.dataset.testScenarioFilename, undefined, "reset clears the scenario file marker");
   assert.strictEqual(hooks.state.testScenarioUserEdited, false, "resetting inputs clears the user-edit boundary");
   form.remove();
 
