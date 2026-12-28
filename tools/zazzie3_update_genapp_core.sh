@@ -172,10 +172,18 @@ fi
 
 lock_conflict_status=75
 set +e
-ssh "$host" docker exec -i "$container" \
-    flock -n -o -E "$lock_conflict_status" "$core_dir/.git/zazzie3-update.lock" \
-    bash -s -- \
-    "$core_dir" "$gz_dir" "$branch" "$required_commit" "$generate_mode" "$stash_dirty" "$generate_language" "$allow_branch_switch" <<'REMOTE'
+# Send the reviewed helper from the Mini, even when the old checkout lacks it.
+# Pass positional arguments as Bash literals so check-only retains its empty language.
+send_update() {
+    printf 'set --'
+    printf ' %q' "$core_dir" "$gz_dir" "$branch" "$required_commit" "$generate_mode" "$stash_dirty" "$generate_language" "$allow_branch_switch"
+    printf '\n'
+    echo 'overlay() {'
+    echo "python3 - \"\$@\" <<'OVERLAY_PY'"
+    cat "$repo_root/tools/zazzie3_overlay.py" || return 1
+    echo 'OVERLAY_PY'
+    echo '}'
+    cat <<'REMOTE'
 set -euo pipefail
 
 core_dir="$1"
@@ -235,6 +243,10 @@ if [[ "$current_branch" != "$branch" ]]; then
     echo "Switching GenApp core branch: $current_branch -> $branch"
 fi
 
+stamp "Verify boot manifest and preserve rollback copy"
+previous_commit="$(git rev-parse HEAD)"
+overlay prepare "$required_commit"
+
 stamp "Fast-forward"
 git checkout "$branch"
 git merge --ff-only "$required_commit"
@@ -243,6 +255,8 @@ stamp "Core verification"
 core_head="$(git rev-parse HEAD)"
 echo "GenApp core HEAD: $core_head"
 test "$core_head" = "$required_commit"
+overlay install "$required_commit" --previous "$previous_commit"
+sha256sum --quiet -c /opt/pin/overlay.sha256
 test -f languages/html5/js/dynamic_output.js
 grep -q 'ga.dynamicOutput' languages/html5/add/js/ga.min.js
 
@@ -416,8 +430,15 @@ cat > "$version_dir/genapp_core_version.json" <<EOF
 }
 EOF
 
+cd "$core_dir"
+overlay verify "$required_commit"
+sha256sum --quiet -c /opt/pin/overlay.sha256
 echo "Generated $gz_dir with GenApp core $required_commit"
 REMOTE
+}
+send_update | ssh "$host" docker exec -i "$container_id_before" \
+    flock -n -o -E "$lock_conflict_status" "$core_dir/.git/zazzie3-update.lock" \
+    bash -s --
 remote_status=$?
 set -e
 

@@ -1,4 +1,7 @@
 use strict;
+use Cwd qw(abs_path);
+use File::Basename qw(dirname);
+use Digest::SHA qw(sha256_hex);
 use warnings;
 
 use File::Spec;
@@ -62,7 +65,7 @@ subtest 'offline deployment against a local Git origin' => sub {
     is( $help_status, 0, 'helper reports its defaults offline' );
     like( $help, qr/^  branch:\s+ui2-react$/m, 'default branch is ui2-react' );
 
-    my $tmp = tempdir( CLEANUP => 1 );
+    my $tmp = abs_path(tempdir( CLEANUP => 1 ));
     my $origin = "$tmp/origin";
     my $core = "$tmp/core";
     make_path("$origin/languages/html5/add/js", "$origin/languages/html5/js");
@@ -81,7 +84,21 @@ subtest 'offline deployment against a local Git origin' => sub {
         return $out;
     };
     $git->($origin, 'init', '-q', '-b', 'ui2-react');
-    $git->($origin, 'add', 'languages');
+    my $helper = "$repo_root/tools/zazzie3_overlay.py";
+    my @pins = read_file($helper) =~ /^    "([\w.\/\-]+)",$/mg;
+    is(scalar @pins, 23, 'the complete boot policy is covered');
+    my $manifest = "$tmp/overlay.sha256";
+    my $write = sub {
+        my ($path, $bytes) = @_;
+        make_path(dirname($path));
+        open my $fh, '>', $path or die $!;
+        print {$fh} $bytes;
+        close $fh or die $!;
+    };
+    my $base_bytes = join '', map { sha256_hex("old\n") . "  $_\n" } @pins;
+    $write->($manifest, $base_bytes);
+    $write->("$origin/$_", "old\n") for @pins;
+    $git->($origin, 'add', '.');
     $git->($origin, 'commit', '-qm', 'Deployed base');
     my $base = $git->($origin, 'rev-parse', 'HEAD');
     $git->($tmp, 'clone', '-q', $origin, $core);
@@ -91,12 +108,16 @@ subtest 'offline deployment against a local Git origin' => sub {
     $git->($core, 'switch', '-qc', 'other');
     $git->($core, 'commit', '--allow-empty', '-qm', 'Unrelated local change');
     my $other = $git->($core, 'rev-parse', 'HEAD');
-    $git->($origin, 'commit', '--allow-empty', '-qm', 'Reviewed change');
+    my $js = 'languages/ui2/add/js/ui2.js';
+    $write->("$origin/$js", "new\n");
+    $git->($origin, 'commit', '-qam', 'Reviewed change');
     my $reviewed = $git->($origin, 'rev-parse', 'HEAD');
     $git->($origin, 'commit', '--allow-empty', '-qm', 'Later change');
 
     my ( $remote_script ) = $source =~ /<<'REMOTE'\n(.*?)\nREMOTE\n/s;
     defined $remote_script or die 'Missing deployment script';
+    $remote_script =~ s{/opt/pin/overlay\.sha256}{$manifest}g;
+    $remote_script = qq{overlay() { python3 "$helper" "\$\@" --manifest "$manifest"; }\n} . $remote_script;
     my $check = sub {
         my ($sha) = @_;
         return run_command( cwd => $tmp, cmd => [
@@ -110,9 +131,37 @@ subtest 'offline deployment against a local Git origin' => sub {
     ( $code, $out ) = $check->($other);
     isnt( $code, 0, 'locally present commit outside fetched branch is rejected' );
     is( $git->($core, 'rev-parse', 'HEAD'), $base, 'rejected commit leaves HEAD at base' );
+    $write->($manifest, "");
+    ( $code, $out ) = $check->($reviewed);
+    isnt($code, 0, 'empty policy rejected before checkout');
+    is($git->($core, 'rev-parse', 'HEAD'), $base, 'invalid pins leave HEAD unchanged');
+    $write->($manifest, $base_bytes);
     ( $code, $out ) = $check->($reviewed);
     is( $code, 0, 'reviewed ancestor of fetched tip is accepted' ) or diag($out);
     is( $git->($core, 'rev-parse', 'HEAD'), $reviewed, 'fast-forward stops at the requested SHA' );
+    my $expected = join '', map { sha256_hex($_ eq $js ? "new\n" : "old\n") . "  $_\n" } @pins;
+    is(read_file($manifest), $expected, 'check-only updates pins for the reviewed commit');
+    is(read_file("$manifest.$base"), $base_bytes, 'exact rollback copy preserved');
+    my $overlay = sub {
+        my (@args) = @_;
+        return run_command(cwd => $core, cmd => ['python3', $helper, @args, '--manifest', $manifest]);
+    };
+    $write->("$core/$js", "unexpected\n");
+    ($code, $out) = $overlay->('verify', $reviewed);
+    isnt($code, 0, 'deployed drift rejected');
+    is(read_file($manifest), $expected, 'drift cannot change trusted hashes');
+    $git->($core, 'restore', '--', $js);
+    ($code, $out) = $overlay->('restore', $base);
+    isnt($code, 0, 'rollback requires matching checkout');
+    $git->($core, 'switch', '--detach', $base);
+    $write->("$manifest.$base", "corrupt\n");
+    ($code, $out) = $overlay->('restore', $base);
+    isnt($code, 0, 'corrupt backup rejected');
+    is(read_file($manifest), $expected, 'failed rollback leaves pins unchanged');
+    $write->("$manifest.$base", $base_bytes);
+    ($code, $out) = $overlay->('restore', $base);
+    is($code, 0, 'restore on matching checkout succeeds') or diag($out);
+    is(read_file($manifest), $base_bytes, 'rollback restores original bytes');
 };
 
 done_testing();
