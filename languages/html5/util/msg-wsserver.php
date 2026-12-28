@@ -22,6 +22,12 @@ if ( isset( $json->lockdir ) ) {
     $lockdir = $json->lockdir;
 }
 
+// Supervised workers use a private directory for this run only.
+$workerLockDir = getenv('GENAPP_WORKER_LOCKDIR');
+if ($workerLockDir !== false && $workerLockDir !== '') {
+    $lockdir = $workerLockDir;
+}
+
 // check if already running and register pid
 define('LOCK_FILE', "$lockdir/msg-ws-" . $json->messaging->zmqport . ".lock");
 define('EXPECTED_CMDLINE', "phpmsg-wsserver.php" );
@@ -85,28 +91,29 @@ if ( !tryLock() ) {
    die( "Already running.\n" );
 }
 
-# remove the lock on exit (Control+C doesn't count as 'exit'?)
-# register_shutdown_function( 'unlink', LOCK_FILE );
-
-$_ = $_SERVER['_'];
-$restartMyself = function () {
-    global $_, $argv;
-    global $webSock;
-    echo "restart caught\n";
-    $webSock->shutdown();
-    unlink( LOCK_FILE );
-    ## restart myself
-    ## if running under nohup, need to add php to front of argv array
-    if ( preg_match( '/nohup$/', $_ ) ) {
-        array_unshift( $argv, 'php' );
-    }
-    echo "restarting cmd: $_ " . implode(' ', $argv ) . "\n";
-    pcntl_exec($_, $argv);
-};
-register_shutdown_function( $restartMyself );
-pcntl_signal(SIGTERM, $restartMyself); // kill
-pcntl_signal(SIGHUP,  $restartMyself); // kill -s HUP or kill -1
-pcntl_signal(SIGINT,  $restartMyself); // Ctrl-C
+// Only a standalone launch owns its restart policy. Under supervision,
+// default signal handling lets the controller reap the original child.
+if ($workerLockDir === false || $workerLockDir === '') {
+    $_ = $_SERVER['_'] ?? PHP_BINARY;
+    $restartMyself = function () {
+        global $_, $argv;
+        global $webSock;
+        echo "restart caught\n";
+        $webSock->shutdown();
+        unlink( LOCK_FILE );
+        ## restart myself
+        ## if running under nohup, need to add php to front of argv array
+        if ( preg_match( '/nohup$/', $_ ) ) {
+            array_unshift( $argv, 'php' );
+        }
+        echo "restarting cmd: $_ " . implode(' ', $argv ) . "\n";
+        pcntl_exec($_, $argv);
+    };
+    register_shutdown_function( $restartMyself );
+    pcntl_signal(SIGTERM, $restartMyself); // kill
+    pcntl_signal(SIGHUP,  $restartMyself); // kill -s HUP or kill -1
+    pcntl_signal(SIGINT,  $restartMyself); // Ctrl-C
+}
 
 require '../vendor/autoload.php';
 
@@ -117,14 +124,26 @@ use Ratchet\Wamp\WampServerInterface;
 # connect
 require_once "__docroot:html5__/__application__/ajax/ga_db_lib.php";
 
-$keeptrying = 0;
-do {
-    if ( !ga_db_status( ga_db_open() ) ) {
-        echo "msg_wsserver: could not connect to mongodb, sleeping 15s\n";
-        sleep( 15 );
-        $keeptrying = 1;
+// Client construction is lazy. Do not advertise a listener until MongoDB
+// can actually answer a request, including after an unclean shutdown.
+$waitingForDb = false;
+while (true) {
+    try {
+        if (ga_db_status(ga_db_open())) {
+            if ($ga_db_mongo instanceof MongoDB\Client) {
+                $ga_db_mongo->selectDatabase('msgs')->command(['ping' => 1]);
+            }
+            break;
+        }
+    } catch (MongoDB\Driver\Exception\ConnectionException $e) {
+        // Retry while the database is starting. The supervisor bounds startup.
     }
-} while ( $keeptrying );
+    if (!$waitingForDb) {
+        fwrite(STDERR, "msg_wsserver: waiting for MongoDB readiness\n");
+        $waitingForDb = true;
+    }
+    usleep(250000);
+}
 
 __~debug:ws{       echo "msg-wsserver: mongo client open\n";}
 

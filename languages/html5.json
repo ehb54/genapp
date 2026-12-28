@@ -320,6 +320,13 @@
                    }
                    ,{
                     "frequency"  : "once",
+                    "output"     : "util/messaging_supervisor.py",
+                    "inputs"     : [
+                                    { "util/messaging_supervisor.py" : "once" }
+                                   ]
+                   }
+                   ,{
+                    "frequency"  : "once",
                     "output"     : "util/services.php",
                     "setexecutable" : "true",
                     "inputs"     : [ 

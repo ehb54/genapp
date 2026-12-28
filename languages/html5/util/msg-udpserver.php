@@ -8,6 +8,12 @@ if ( isset( $json->lockdir ) ) {
     $lockdir = $json->lockdir;
 }
 
+// Supervised workers use a private directory for this run only.
+$workerLockDir = getenv('GENAPP_WORKER_LOCKDIR');
+if ($workerLockDir !== false && $workerLockDir !== '') {
+    $lockdir = $workerLockDir;
+}
+
 // check if already running and register pid
 define('LOCK_FILE', "$lockdir/msg-udp-" . $json->messaging->zmqport . ".lock");
 define('EXPECTED_CMDLINE', "phpmsg-udpserver.php" );

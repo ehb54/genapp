@@ -10,5 +10,4 @@
 # Description:       GenApp messaging startup
 ### END INIT INFO
 
-su genapp -s /bin/sh -c "__docroot:html5__/__application__/util/services.php $*"
-
+exec runuser -u genapp -- "__docroot:html5__/__application__/util/ws_start.sh" "$@"
