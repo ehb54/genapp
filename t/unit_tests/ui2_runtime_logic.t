@@ -2427,6 +2427,22 @@ assert.deepStrictEqual(
   "UI2 treats a reset density contour as absent and retains the producer default"
 );
 
+const delayed = [];
+const removed = [];
+const slowViewer = { _ui2NglRenderRevision: 1, _ui2NglStage: {
+  loadFile() { return new Promise(resolve => delayed.push(resolve)); },
+  removeComponent(item) { removed.push(item); }
+}};
+const firstLoad = hooks.loadNglDensitySurface(slowViewer, {loadname:"slow.cube"});
+const nextLoad = hooks.loadNglDensitySurface(slowViewer, {loadname:"next.cube"});
+delayed[0]("earlier");
+await firstLoad;
+assert.deepStrictEqual(removed, ["earlier"], "superseded loads cannot replace a newer density request");
+slowViewer._ui2NglRenderRevision++;
+delayed[1]("abandoned");
+await nextLoad;
+assert.deepStrictEqual(removed, ["earlier", "abandoned"], "late loads cannot leak into another viewer");
+
 let resolveStaleDensity;
 const staleDensityComponent = {};
 const staleDensityStage = {
@@ -6591,6 +6607,38 @@ function verifyFinalResponseTiming() {
     hooks.applyJobResponse({ result: "saved", _status: "finished" }, attached);
     assert.strictEqual(ready(), true, "saved job accepts its own final response");
   }
+  const run = "volume-run";
+  const volume = { id: "model", type: "ngl", viewer: { capabilities: { volume: true } } };
+  const token = hooks.beginJobOutputContext(moduleId, run);
+  hooks.startLiveDensity([volume]);
+  assert.strictEqual(hooks.waitingForLiveDensity(), false, "static volumes need no live subscription");
+  volume.viewer.capabilities.trajectory = true;
+  hooks.startLiveDensity([volume]);
+  const cube = { loadname: "results/last.cube", preview_type: "density" };
+  const event = { version: 1, run, module: moduleId, sequence: 12, topic: "model",
+    operation: "snapshot", channel: "structure", replay: false, payload: cube };
+  const deliver = (changes) => hooks.handleWebSocketMessage(run, {
+    _job_event: Object.assign({}, event, changes), result: "late"
+  });
+  hooks.applyJobResponse({ _status: "complete", result: "saved" }, token);
+  assert.ok(hooks.waitingForLiveDensity(), "poll completion leaves the live volume pending");
+  const entry = hooks.state.runtimeOutputContext.liveDensity.get("model");
+  deliver({run: "different"});
+  deliver({module: "different"});
+  deliver({replay: true});
+  assert.strictEqual(entry.sequence, 0, "only this run's non-replayable snapshots qualify");
+  deliver({});
+  deliver({sequence: 9, payload: {preview_type: "density", loadname: "old.cube"}});
+  assert.strictEqual(entry.density.loadname, cube.loadname, "out-of-order density cannot regress");
+  deliver({sequence: 18, payload: {structure: {loadname: "trajectory.pdb"}, density: cube}});
+  assert.strictEqual(hooks.waitingForLiveDensity(), false, "combined snapshot finishes the preview");
+  assert.strictEqual(hooks.state.runtimeOutputs.result, "saved", "late events cannot overwrite results");
+  hooks.beginJobOutputContext(moduleId, run);
+  assert.strictEqual(hooks.state.runtimeOutputContext.liveDensity, undefined, "reopening the same job drops live density");
+  const pendingViewer = {};
+  hooks.renderNglDensityUpdate(pendingViewer, cube);
+  assert.strictEqual(pendingViewer._ui2_ngl_density_payload.loadname, cube.loadname,
+    "density survives a viewer still loading its structure");
   const immediate = hooks.beginJobOutputContext(moduleId, "immediate");
   hooks.applyJobResponse({ _status: "completed" }, immediate);
   assert.strictEqual(ready(), true, "an immediate successful response needs no optional output");

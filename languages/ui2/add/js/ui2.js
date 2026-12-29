@@ -409,10 +409,50 @@
     state.ws.subscribedUuid = "";
   }
 
+  function startLiveDensity(fields) {
+    const topics = new Map();
+    for (const field of fields) {
+      const capabilities = field.viewer?.capabilities;
+      if (field.type === "ngl" && capabilities?.volume && capabilities.trajectory) {
+        topics.set(field.id, { sequence: 0 });
+      }
+    }
+    if (topics.size) state.runtimeOutputContext.liveDensity = topics;
+  }
+
+  // Results polling and the socket finish independently. A density snapshot
+  // is self-contained, so it can survive a gap in the non-replayable frames.
+  // Never replay late coordinates, status or structure over a finished job.
+  function rememberLiveDensity(raw) {
+    const context = state.runtimeOutputContext;
+    if (raw?.channel !== "structure" || !context.liveDensity?.has(raw.topic) ||
+        raw.operation !== "snapshot" || raw.replay !== false) return;
+    const event = normalizeJobEvent(raw);
+    if (!event || event.run !== context.jobUuid || event.module !== context.moduleId) return;
+    const entry = context.liveDensity.get(event.topic);
+    const payload = event.payload;
+    const density = payload?.density || (payload?.preview_type === "density" ? payload : null);
+    if (entry.complete || !density?.loadname || event.sequence <= entry.sequence) return;
+    entry.sequence = event.sequence;
+    entry.density = density;
+    entry.complete = Boolean(payload.structure);
+    if (context.densityOnly) {
+      const output = document.querySelector(`[data-output-field-id="${cssEscape(event.topic)}"]`);
+      if (output) renderNglDensityUpdate(output, density);
+      if (!waitingForLiveDensity()) unsubscribeRuntimeMessages();
+    }
+  }
+
+  function waitingForLiveDensity() {
+    const topics = state.runtimeOutputContext.liveDensity;
+    return Boolean(topics && [...topics.values()].some(entry => !entry.complete));
+  }
+
   function handleWebSocketMessage(topic, data) {
     if (topic === "keepalive" || data === "keepalive") {
       return;
     }
+    if (data !== undefined && topic !== state.runtimeOutputContext.jobUuid) return;
     const payload = parseWebSocketPayload(data === undefined ? topic : data);
     if (!payload) {
       return;
@@ -421,6 +461,8 @@
     if (!runtimeOutputContextMatches(contextToken)) {
       return;
     }
+    rememberLiveDensity(payload._job_event);
+    if (state.runtimeOutputContext.densityOnly) return;
     state.submitResponse = Object.assign({}, state.submitResponse || {}, payload);
     showLegacyMessagePayload(payload);
     applyRuntimePayload(payload, contextToken);
@@ -8329,6 +8371,9 @@
       }
       const uuid = createUuid();
       const contextToken = beginJobOutputContext(state.moduleId, uuid);
+      // Only a new submission owns transient previews. A reopened job, even
+      // with the same UUID, starts another generation without this map.
+      startLiveDensity(state.module?.fields || []);
       state.jobEvents.setLifecycle({ state: "submitting" });
       refreshTestScenarioVerification("submitting");
       subscribeRuntimeMessages(uuid);
@@ -9160,11 +9205,11 @@
     pollJobResults(uuid, form, statusNode, 0, getLastMsg, getInput, contextToken);
   }
 
-  function stopJobPolling() {
+  function stopJobPolling(keepDensity = false) {
     if (state.activeJob?.timer) {
       window.clearTimeout(state.activeJob.timer);
     }
-    unsubscribeRuntimeMessages();
+    if (!keepDensity) unsubscribeRuntimeMessages();
     state.activeJob = null;
   }
 
@@ -9226,7 +9271,7 @@
       }
       if (isTerminalStatus(status)) {
         if (currentToolJob()?.uuid === uuid) delete state.toolJobs[state.moduleId];
-        stopJobPolling();
+        stopJobPolling(state.runtimeOutputContext.densityOnly && waitingForLiveDensity());
         updateToolControls();
         return;
       }
@@ -10286,8 +10331,12 @@
   // Only a submit or results response owns final output. Publish success after
   // every field has been applied, regardless of the order of keys in the JSON.
   function applyJobResponse(payload, contextToken) {
-    applyRuntimePayload(payload, contextToken);
     const status = runtimeStatus(payload);
+    if (runtimeOutputContextMatches(contextToken) && state.runtimeOutputContext.liveDensity &&
+        ["complete", "completed", "finished"].includes(status)) {
+      state.runtimeOutputContext.densityOnly = true;
+    }
+    applyRuntimePayload(payload, contextToken);
     if (isReactWorkbenchView(state.view) && runtimeOutputContextMatches(contextToken)
         && isTerminalStatus(status)) {
       const success = ["complete", "completed", "finished"].includes(status);
@@ -11200,11 +11249,10 @@
     const placementSpecs = placementEnabled ? nglPlacementComponents(payload) : [];
     const structurePayload = payload?.structure || payload;
     const densityPayload = payload?.density || null;
-    // Density is deliberately transient: final output/reattachment does not
-    // serialize it. Retain it only while this live output element exists.
-    const liveDensityPayload = densityPayload?.loadname
-      ? densityPayload
-      : output._ui2_ngl_density_payload;
+    // React can remount the viewer between the preview and final structure.
+    const preview = state.runtimeOutputContext.liveDensity?.get(output.dataset.outputFieldId);
+    const liveDensityPayload = preview?.density ||
+      (densityPayload?.loadname ? densityPayload : output._ui2_ngl_density_payload);
     if (!structurePayload?.loadname && placementSpecs.length < 2) {
       renderTextOutput(output, value);
       return;
@@ -11299,8 +11347,9 @@
             fileTrajectoryPayload,
             renderRevision
           )).then(() => {
-            if (liveDensityPayload?.loadname) {
-              return loadNglDensitySurface(output, liveDensityPayload, renderRevision);
+            const latest = output._ui2_ngl_density_payload;
+            if (latest?.loadname && output._ui2NglRenderRevision === renderRevision) {
+              return loadNglDensitySurface(output, latest, renderRevision);
             }
             return component;
           });
@@ -11440,10 +11489,11 @@
   }
 
   function renderNglDensityUpdate(output, payload) {
-    if (!output?._ui2NglStage || !payload?.loadname) {
-      return false;
-    }
+    if (!output || !payload?.loadname) return false;
+    const current = state.runtimeOutputContext.liveDensity?.get(output.dataset?.outputFieldId);
+    if (current?.density) payload = current.density;
     output._ui2_ngl_density_payload = cloneUi2Value(payload);
+    if (!output._ui2NglStage || !output._ui2NglComponent) return true;
     const renderRevision = output._ui2NglRenderRevision;
     ensureNglLoaded()
       .then(() => loadNglDensitySurface(output, payload, renderRevision))
@@ -12007,10 +12057,14 @@
     if (!stage || !payload?.loadname) {
       return Promise.resolve(null);
     }
+    if (output._ui2NglRenderRevision !== renderRevision) return Promise.resolve(null);
     const started_at_ms = ui2_now_ms();
+    const request = {};
+    output._ui2DensityRequest = request;
     const priorComponent = output._ui2NglDensityComponent;
     return stage.loadFile(normalizeNglLoadName(payload.loadname), payload.loadparams || { ext: "cube" }).then((component) => {
-      if (output._ui2NglRenderRevision !== renderRevision || output._ui2NglStage !== stage) {
+      if (output._ui2NglRenderRevision !== renderRevision || output._ui2NglStage !== stage ||
+          output._ui2DensityRequest !== request) {
         stage.removeComponent?.(component);
         return null;
       }
@@ -14864,6 +14918,9 @@
       attachNglFileTrajectory,
       attachNglEmbeddedTrajectory,
       nglTrajectoryFrameCount,
+      startLiveDensity,
+      handleWebSocketMessage,
+      waitingForLiveDensity,
       renderNglDensityUpdate,
       loadNglDensitySurface,
       nglDensitySurfaceParams,
