@@ -153,14 +153,8 @@ if (!isset($_SESSION['count'])) {
   $_SESSION['count']++;
 }
 
-if ( !sizeof( $_REQUEST ) )
-{
-    session_write_close();
-    $msg = "[PHP code received no \$_REQUEST] Possibly total upload file size exceeded limit.\nLimit is currently set to " . ini_get( 'post_max_size' ) . ".\n";
-    error_mail( $msg . "Error occured in __menu:id__ __menu:modules:id__.\n" );
-    $results = array("error" => $msg . "Please contact the administrators via feedback if you feel this is in error or if you have need to process total file sizes greater than this limit.\n" );
-    $results[ '_status' ] = 'failed';
-    echo (json_encode($results));
+require_once "__docroot:html5__/__application__/ajax/request_guard.php";
+if ( ga_reject_invalid_request('__menu:id__/__menu:modules:id__') ) {
     exit();
 }
 

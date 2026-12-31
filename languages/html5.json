@@ -122,6 +122,13 @@
                    }
                    ,{
                     "frequency"  : "once",
+                    "output"     : "ajax/request_guard.php",
+                    "inputs"     : [
+                                    { "sys/request_guard.php" : "once" }
+                                   ]
+                   }
+                  ,{
+                    "frequency"  : "once",
                     "output"     : "ajax/mail.php",
                     "inputs"     : [ 
                                     { "sys/mail.php" : "once" }

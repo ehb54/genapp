@@ -9,14 +9,8 @@ if (!isset($_SESSION['count'])) {
   $_SESSION['count']++;
 }
 
-if ( !sizeof( $_REQUEST ) ) {
-    session_write_close();
-    require_once "../mail.php";
-    $msg = "[PHP code received no \$_REQUEST] Possibly total upload file size exceeded limit.\nLimit is currently set to " . ini_get( 'post_max_size' ) . ".\n";
-    error_mail( $msg . "Error occured in simulate energy.\n" );
-    $results = array("error" => $msg . "Please contact the administrators via feedback if you feel this is in error or if you have need to process total file sizes greater than this limit.\n" );
-    $results[ '_status' ] = 'failed';
-    echo (json_encode($results));
+require_once "__docroot:html5__/__application__/ajax/request_guard.php";
+if ( ga_reject_invalid_request('sys/uploader') ) {
     exit();
 }
 
@@ -222,6 +216,7 @@ if ( sizeof( $_FILES ) ) {
                   $results[ "error" ] .= "Error uploading file " . $v[ 'name' ][ $k1 ] . " Error code:" . $v[ 'error' ][ $k1 ] . " " . fileerr_msg( $v[ 'error' ][ $k1 ] );
                }
                $results[ '_status' ] = 'failed';
+               ga_report_upload_failure('sys/uploader', $v[ 'error' ][ $k1 ]);
                echo (json_encode($results));
                exit();
             }
@@ -253,6 +248,7 @@ if ( sizeof( $_FILES ) ) {
                }
                $results[ "error" ] .= "Could not move file " . $v[ 'name' ][ $k1 ];
                $results[ '_status' ] = 'failed';
+               ga_report_request_failure('sys/uploader', [500, 'Failed to store uploaded file.']);
                echo (json_encode($results));
                exit();
             }
@@ -342,6 +338,7 @@ if ( sizeof( $_FILES ) ) {
                   $results[ "error" ] .= "Error uploading file " . $v[ 'name' ] . " Error code:" . $v[ 'error' ] . " " . fileerr_msg( $v[ 'error' ] );
                }
                $results[ '_status' ] = 'failed';
+               ga_report_upload_failure('sys/uploader', $v[ 'error' ]);
                echo (json_encode($results));
                exit();
             }
@@ -370,6 +367,7 @@ if ( sizeof( $_FILES ) ) {
                    'outcome' => 'failed', 'failure' => 'move_uploaded_file_failed' ) );
                $results[ "error" ] .= "Could not move file " . $v[ 'name' ];
                $results[ '_status' ] = 'failed';
+               ga_report_request_failure('sys/uploader', [500, 'Failed to store uploaded file.']);
                echo (json_encode($results));
                exit();
             }
