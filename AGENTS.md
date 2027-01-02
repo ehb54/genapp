@@ -361,7 +361,7 @@ job limits, submit blocks, and MOTD.
 
 Before adding or changing the optional administrator scenario catalog, read
 `doc/Test-Scenario-Architecture.md`. For SASSIE-web catalogs, also read
-`../zazzie/docs/source/test_scenario_harness.rst`. Test scenarios hydrate and
+`../sassie/docs/source/test_scenario_harness.rst`. Test scenarios hydrate and
 verify an application-owned workflow; they do not replace scientific tests,
 bypass PHP session authorization, or become public UI2 assets.
 
@@ -419,12 +419,26 @@ supported implementation references. Historical code, tests, and documentation
 may remain as explicitly labeled reference material unless revival is
 separately approved.
 
+### SASSIE and SASmol repositories
+
+Use the current GitHub names and checkout paths for new work.
+
+- SASSIE (formerly `zazzie`) lives in `madscatt/sassie` at `~/git_working_copies/sassie`.
+- SASmol (formerly `zazmol`) lives in `madscatt/sasmol` at `~/git_working_copies/sasmol`.
+
+Both projects develop on `dev`. Check `git remote -v` in older checkouts.
+The former directory names have no forwarding links. Keep paths in past
+run records intact. Existing access restrictions still apply.
+
+The GenApp application remains `ehb54/zazzie` in `genapp_zazzie`.
+Keep `ssh zazzie`, Zazzie3 URLs and existing build identifiers unchanged.
+
 ### Required cross-repository preflight
 
 Before planning, recommending architecture for, or changing SASSIE-web behavior:
 
 1. Read the applicable `AGENTS.md` in this repository,
-   `../genapp_zazzie`, and `../zazzie`.
+   `../genapp_zazzie`, and `../sassie`.
 2. Report their three guardrail Git blob hashes, the governing issue, whether
    SASSIE changes are required, and whether a shared GenApp core or driver/helper
    gap has actually been demonstrated.
@@ -442,7 +456,7 @@ SASSIE-web driver, server, and deployment validation uses the complete SASSIE
 package installed under ``~/anaconda3``.  Do not treat ``PYTHONPATH=src`` as
 runtime evidence for native extensions, and do not repair imports by copying
 source or compiled package files.  The detailed rule is
-``../zazzie/docs/source/python_environment_and_build_policy.rst``.
+``../sassie/docs/source/python_environment_and_build_policy.rst``.
 
 ### SASSIE-web plotting boundary
 
@@ -478,7 +492,7 @@ current wiki page `Reference-Plotly`.
 ### Shared simulation-data reporting boundary
 
 Before changing shared SASSIE simulation observations, read
-`../zazzie/docs/source/simulation_observables_policy.rst`.
+`../sassie/docs/source/simulation_observables_policy.rst`.
 
 Simulation and analysis producers own unit-labelled energies, temperatures,
 pressures, densities, cell geometry, scattering values, uncertainties, and
@@ -547,14 +561,14 @@ current task and does not carry forward.
 - One-job diagnostic logging and optional selected-job feedback artifacts are governed by `doc/Next-Job-Environment-Settings.md`,
   `doc/Feedback-Job-Attachments.md`,
   `../genapp_zazzie/docs/next_job_diagnostic_logging.md`, and
-  `../zazzie/docs/source/logging_policy.rst`. The browser may only arm the
+  `../sassie/docs/source/logging_policy.rst`. The browser may only arm the
   fixed application declaration; it must not provide arbitrary environment
   variables, values, or command fragments.
 - Runtime-event work is governed by `doc/UI2-Job-Event-Protocol.md` and
   `../genapp_zazzie/docs/runtime_event_contract.md`. Their bounded journal is a
   delivery/display cache; normal final outputs own completed-job reattachment.
 - SAS interpolation is governed by
-  `../zazzie/docs/source/sas_interpolation_policy.rst` and its SASSIE
+  `../sassie/docs/source/sas_interpolation_policy.rst` and its SASSIE
   implementation. Do not reproduce that policy in GenApp core. Cleanup of
   current-submission `lrfile` uploads explicitly rejected by an applicable
   application file filter is
@@ -564,7 +578,7 @@ current task and does not carry forward.
   the existing opt-in logger; see `doc/File-Transfer-Audit-Contract.md`. Hook
   success/error text is not a file-filter rejection or cleanup authorization.
 - SasCalc HDF5 writing, derived files, and downstream consumers are governed by
-  `../zazzie/docs/source/sascalc_hdf5_policy.rst`. GenApp must not define or
+  `../sassie/docs/source/sascalc_hdf5_policy.rst`. GenApp must not define or
   reinterpret the scientific schema.
 - Molecular viewer and NGL payload rules belong to `genapp_zazzie` and the
   generic contract in `doc/NGL-Viewer-Widget.md`; also read
